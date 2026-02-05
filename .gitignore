@@ -1,0 +1,54 @@
+# --- Dependencies ---
+node_modules/
+.pnp
+.pnp.js
+
+# --- Testing ---
+coverage/
+
+# --- Production/Build ---
+dist/
+dist-ssr/
+build/
+out/
+.vercel
+.netlify
+
+# --- Logs ---
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# --- Firebase/Supabase/Env ---
+.env
+.env.local
+.env.*.local
+# 특정 환경용 env
+.env.development.local
+.env.test.local
+.env.production.local
+# Supabase 특화
+supabase/.env
+supabase/.env.local
+supabase/functions/.env
+
+# --- Editor/OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# --- Tech Specific (Vite/TypeScript) ---
+.vite/
+.eslintcache
+*.tsbuildinfo
