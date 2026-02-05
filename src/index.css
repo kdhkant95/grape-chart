@@ -1,0 +1,229 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;600;700;800&display=swap');
+
+@layer base {
+  :root {
+    /* Grape-themed color palette */
+    --background: 270 20% 98%;
+    --foreground: 270 50% 10%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 270 50% 10%;
+
+    --popover: 0 0% 100%;
+    --popover-foreground: 270 50% 10%;
+
+    /* Primary: Deep Purple (Grape) */
+    --primary: 270 60% 50%;
+    --primary-foreground: 0 0% 100%;
+
+    /* Secondary: Light Purple */
+    --secondary: 270 40% 95%;
+    --secondary-foreground: 270 60% 30%;
+
+    --muted: 270 20% 94%;
+    --muted-foreground: 270 15% 45%;
+
+    /* Accent: Golden (for golden grapes) */
+    --accent: 45 100% 50%;
+    --accent-foreground: 45 100% 15%;
+
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 270 20% 90%;
+    --input: 270 20% 90%;
+    --ring: 270 60% 50%;
+
+    --radius: 1rem;
+
+    /* Custom grape colors */
+    --grape-light: 270 60% 85%;
+    --grape-medium: 270 55% 65%;
+    --grape-dark: 270 60% 45%;
+    --grape-deep: 270 65% 30%;
+    
+    /* Golden grape */
+    --golden: 45 100% 50%;
+    --golden-light: 45 100% 70%;
+    --golden-dark: 40 100% 40%;
+
+    /* Gradients */
+    --gradient-grape: linear-gradient(135deg, hsl(270 60% 60%), hsl(280 70% 45%));
+    --gradient-golden: linear-gradient(135deg, hsl(45 100% 60%), hsl(35 100% 45%));
+    --gradient-hero: linear-gradient(180deg, hsl(270 40% 98%), hsl(270 30% 95%));
+
+    /* Shadows */
+    --shadow-grape: 0 4px 20px -4px hsl(270 60% 50% / 0.3);
+    --shadow-golden: 0 4px 20px -4px hsl(45 100% 50% / 0.4);
+    --shadow-card: 0 4px 24px -8px hsl(270 30% 20% / 0.1);
+    --shadow-lg: 0 10px 40px -10px hsl(270 30% 20% / 0.15);
+
+    --sidebar-background: 0 0% 98%;
+    --sidebar-foreground: 240 5.3% 26.1%;
+    --sidebar-primary: 240 5.9% 10%;
+    --sidebar-primary-foreground: 0 0% 98%;
+    --sidebar-accent: 240 4.8% 95.9%;
+    --sidebar-accent-foreground: 240 5.9% 10%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-ring: 217.2 91.2% 59.8%;
+  }
+
+  .dark {
+    --background: 270 30% 8%;
+    --foreground: 270 10% 95%;
+
+    --card: 270 25% 12%;
+    --card-foreground: 270 10% 95%;
+
+    --popover: 270 25% 12%;
+    --popover-foreground: 270 10% 95%;
+
+    --primary: 270 60% 60%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 270 30% 18%;
+    --secondary-foreground: 270 20% 85%;
+
+    --muted: 270 25% 15%;
+    --muted-foreground: 270 15% 55%;
+
+    --accent: 45 100% 55%;
+    --accent-foreground: 45 100% 10%;
+
+    --destructive: 0 62% 50%;
+    --destructive-foreground: 0 0% 100%;
+
+    --border: 270 25% 18%;
+    --input: 270 25% 18%;
+    --ring: 270 60% 60%;
+
+    --grape-light: 270 40% 40%;
+    --grape-medium: 270 50% 50%;
+    --grape-dark: 270 55% 60%;
+    --grape-deep: 270 60% 70%;
+
+    --gradient-hero: linear-gradient(180deg, hsl(270 30% 8%), hsl(270 25% 12%));
+    
+    --sidebar-background: 270 25% 10%;
+    --sidebar-foreground: 270 10% 90%;
+    --sidebar-primary: 270 60% 60%;
+    --sidebar-primary-foreground: 0 0% 100%;
+    --sidebar-accent: 270 25% 15%;
+    --sidebar-accent-foreground: 270 10% 90%;
+    --sidebar-border: 270 25% 18%;
+    --sidebar-ring: 270 60% 60%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-family: 'Noto Sans KR', system-ui, sans-serif;
+  }
+}
+
+@layer utilities {
+  .gradient-grape {
+    background: var(--gradient-grape);
+  }
+  
+  .gradient-golden {
+    background: var(--gradient-golden);
+  }
+  
+  .gradient-hero {
+    background: var(--gradient-hero);
+  }
+  
+  .shadow-grape {
+    box-shadow: var(--shadow-grape);
+  }
+  
+  .shadow-golden {
+    box-shadow: var(--shadow-golden);
+  }
+  
+  .shadow-card {
+    box-shadow: var(--shadow-card);
+  }
+  
+  .shadow-lg-custom {
+    box-shadow: var(--shadow-lg);
+  }
+
+  .text-gradient-grape {
+    background: var(--gradient-grape);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .text-gradient-golden {
+    background: var(--gradient-golden);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+}
+
+/* Grape sticker animations */
+@keyframes grape-pop {
+  0% { transform: scale(0); opacity: 0; }
+  50% { transform: scale(1.2); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes grape-bounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-8px); }
+}
+
+@keyframes golden-shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+
+@keyframes float {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-10px); }
+}
+
+@keyframes pulse-glow {
+  0%, 100% { box-shadow: 0 0 20px hsl(270 60% 50% / 0.3); }
+  50% { box-shadow: 0 0 40px hsl(270 60% 50% / 0.5); }
+}
+
+.animate-grape-pop {
+  animation: grape-pop 0.4s cubic-bezier(0.68, -0.55, 0.265, 1.55);
+}
+
+.animate-grape-bounce {
+  animation: grape-bounce 0.6s ease-in-out;
+}
+
+.animate-golden-shimmer {
+  background: linear-gradient(
+    90deg,
+    hsl(45 100% 50%) 0%,
+    hsl(50 100% 70%) 50%,
+    hsl(45 100% 50%) 100%
+  );
+  background-size: 200% 100%;
+  animation: golden-shimmer 2s linear infinite;
+}
+
+.animate-float {
+  animation: float 3s ease-in-out infinite;
+}
+
+.animate-pulse-glow {
+  animation: pulse-glow 2s ease-in-out infinite;
+}
