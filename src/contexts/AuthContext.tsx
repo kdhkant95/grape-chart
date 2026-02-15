@@ -41,6 +41,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setSession(session);
       setUser(session?.user ?? null);
       setLoading(false);
+    }).catch((err) => {
+      console.error("getSession error:", err);
+      setLoading(false);
     });
 
     return () => subscription.unsubscribe();
@@ -62,7 +65,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { error };
     }
 
-    // Create profile after signup
+    // Create profile after signup - 실패하면 회원가입도 실패로 처리
     if (data.user) {
       const { error: profileError } = await supabase
         .from("profiles")
@@ -71,8 +74,15 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           nickname,
         });
 
-      if (profileError && import.meta.env.DEV) {
+      if (profileError) {
         console.error("Profile creation error:", profileError);
+        
+        // profiles 생성 실패 시 auth 사용자도 삭제 (정리)
+        // 단, Supabase는 클라이언트에서 다른 사용자 삭제 불가하므로
+        // 이 경우 에러만 반환하고, 다음 로그인 시 ensureProfile로 복구됨
+        return { 
+          error: new Error("프로필 생성에 실패했습니다. 다시 시도해 주세요.") 
+        };
       }
     }
 

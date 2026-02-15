@@ -18,12 +18,23 @@ interface Team {
   memberCount?: number;
 }
 
+interface Profile {
+  id: string;
+  user_id: string;
+  nickname: string;
+  avatar_url?: string;
+  golden_grapes: number;
+  current_grape_count: number;
+  practice_song_name?: string;
+  practice_song_url?: string;
+}
+
 const Index = () => {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
-  
+
   const [teams, setTeams] = useState<Team[]>([]);
-  const [profile, setProfile] = useState<any>(null);
+  const [profile, setProfile] = useState<Profile | null>(null);
   const [loadingTeams, setLoadingTeams] = useState(true);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
@@ -37,20 +48,44 @@ const Index = () => {
     if (!loading && user) {
       loadUserData();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, loading]);
 
   const loadUserData = async () => {
     if (!user) return;
     setLoadingTeams(true);
 
-    // Load profile
-    const { data: profileData } = await supabase
+    // Load profile - 없으면 자동 생성
+    const { data: profileData, error: profileError } = await supabase
       .from("profiles")
       .select("*")
       .eq("user_id", user.id)
-      .single();
+      .maybeSingle();
 
-    if (profileData) {
+    if (profileError) {
+      console.error("Profile load error:", profileError);
+    }
+
+    // profile이 없으면 생성
+    if (!profileData) {
+      const nickname =
+        user.user_metadata?.nickname || user.email?.split("@")[0] || "사용자";
+      const { data: newProfile, error: createError } = await supabase
+        .from("profiles")
+        .insert({
+          user_id: user.id,
+          nickname,
+        })
+        .select()
+        .single();
+
+      if (createError) {
+        console.error("Profile creation error:", createError);
+        toast.error("프로필 생성 중 오류가 발생했습니다");
+      } else if (newProfile) {
+        setProfile(newProfile);
+      }
+    } else {
       setProfile(profileData);
     }
 
@@ -64,7 +99,7 @@ const Index = () => {
       // Get member counts for each team
       const teamsWithCounts = await Promise.all(
         teamMemberships.map(async (membership) => {
-          const team = membership.teams as any;
+          const team = membership.teams as Team;
           const { count } = await supabase
             .from("team_members")
             .select("*", { count: "exact", head: true })
@@ -74,14 +109,14 @@ const Index = () => {
             ...team,
             memberCount: count || 0,
           };
-        })
+        }),
       );
 
       setTeams(teamsWithCounts);
     } else {
       setTeams([]);
     }
-    
+
     setLoadingTeams(false);
   };
 
@@ -103,12 +138,10 @@ const Index = () => {
     }
 
     // Add creator as team member
-    const { error: memberError } = await supabase
-      .from("team_members")
-      .insert({
-        user_id: user.id,
-        team_id: team.id,
-      });
+    const { error: memberError } = await supabase.from("team_members").insert({
+      user_id: user.id,
+      team_id: team.id,
+    });
 
     if (memberError) {
       toast.error("팀 멤버 등록에 실패했습니다");
@@ -156,12 +189,10 @@ const Index = () => {
     }
 
     // Join the team
-    const { error: joinError } = await supabase
-      .from("team_members")
-      .insert({
-        user_id: user.id,
-        team_id: team.id,
-      });
+    const { error: joinError } = await supabase.from("team_members").insert({
+      user_id: user.id,
+      team_id: team.id,
+    });
 
     if (joinError) {
       toast.error("팀 가입에 실패했습니다");
@@ -190,20 +221,24 @@ const Index = () => {
   return (
     <div className="min-h-screen gradient-hero pb-24 md:pb-8">
       <Header />
-      
+
       <main className="container mx-auto px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-8">
           {/* Welcome Section */}
           <div className="text-center space-y-2 animate-fade-in">
             <h1 className="text-2xl font-bold">
-              안녕하세요, <span className="text-gradient-grape">{profile?.nickname || "연습생"}님</span>!
+              안녕하세요,{" "}
+              <span className="text-gradient-grape">
+                {profile?.nickname || "연습생"}님
+              </span>
+              !
             </h1>
             <p className="text-muted-foreground">
-              {new Date().toLocaleDateString('ko-KR', { 
-                year: 'numeric', 
-                month: 'long', 
-                day: 'numeric',
-                weekday: 'long'
+              {new Date().toLocaleDateString("ko-KR", {
+                year: "numeric",
+                month: "long",
+                day: "numeric",
+                weekday: "long",
               })}
             </p>
           </div>
@@ -212,8 +247,7 @@ const Index = () => {
           <section className="space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold flex items-center gap-2">
-                <Users className="w-5 h-5 text-primary" />
-                내 팀
+                <Users className="w-5 h-5 text-primary" />내 팀
               </h2>
             </div>
 
@@ -227,7 +261,9 @@ const Index = () => {
                 <CardContent className="py-12 text-center space-y-4">
                   <div className="text-5xl">🍇</div>
                   <div>
-                    <h3 className="font-semibold text-lg">아직 소속된 팀이 없습니다</h3>
+                    <h3 className="font-semibold text-lg">
+                      아직 소속된 팀이 없습니다
+                    </h3>
                     <p className="text-muted-foreground text-sm mt-1">
                       팀을 만들거나 초대 코드로 참가하세요
                     </p>
@@ -237,13 +273,9 @@ const Index = () => {
                       className="gradient-grape shadow-grape hover:opacity-90"
                       onClick={() => setIsCreateModalOpen(true)}
                     >
-                      <Plus className="w-4 h-4 mr-2" />
-                      팀 만들기
+                      <Plus className="w-4 h-4 mr-2" />팀 만들기
                     </Button>
-                    <Button
-                      variant="outline"
-                      onClick={handleJoinTeam}
-                    >
+                    <Button variant="outline" onClick={handleJoinTeam}>
                       <Users className="w-4 h-4 mr-2" />
                       초대 코드로 참가
                     </Button>
@@ -268,7 +300,8 @@ const Index = () => {
                               )}
                             </div>
                             <p className="text-sm text-muted-foreground">
-                              {team.memberCount}명의 멤버 · 포도알 {team.max_grapes}개
+                              {team.memberCount}명의 멤버 · 포도알{" "}
+                              {team.max_grapes}개
                             </p>
                           </div>
                         </div>
@@ -285,16 +318,14 @@ const Index = () => {
                     className="flex-1"
                     onClick={() => setIsCreateModalOpen(true)}
                   >
-                    <Plus className="w-4 h-4 mr-2" />
-                    새 팀 만들기
+                    <Plus className="w-4 h-4 mr-2" />새 팀 만들기
                   </Button>
                   <Button
                     variant="outline"
                     className="flex-1"
                     onClick={handleJoinTeam}
                   >
-                    <Users className="w-4 h-4 mr-2" />
-                    팀 참가
+                    <Users className="w-4 h-4 mr-2" />팀 참가
                   </Button>
                 </div>
               </div>

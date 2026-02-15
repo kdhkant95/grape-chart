@@ -86,80 +86,87 @@ const Team = () => {
   const loadTeamData = async () => {
     if (!user || !teamId) return;
 
-    // Check if user is a member of this team
-    const { data: membership } = await supabase
-      .from("team_members")
-      .select("*")
-      .eq("user_id", user.id)
-      .eq("team_id", teamId)
-      .single();
+    try {
+      // Check if user is a member of this team
+      const { data: membership, error: memberError } = await supabase
+        .from("team_members")
+        .select("*")
+        .eq("user_id", user.id)
+        .eq("team_id", teamId)
+        .maybeSingle();
 
-    if (!membership) {
-      toast.error("이 팀의 멤버가 아닙니다");
+      if (memberError || !membership) {
+        toast.error("이 팀의 멤버가 아닙니다");
+        navigate("/");
+        return;
+      }
+
+      // Load team data
+      const { data: teamData, error: teamError } = await supabase
+        .from("teams")
+        .select("*")
+        .eq("id", teamId)
+        .maybeSingle();
+
+      if (teamError || !teamData) {
+        toast.error("팀 정보를 불러올 수 없습니다");
+        navigate("/");
+        return;
+      }
+
+      setTeam(teamData);
+      setMaxGrapes(teamData.max_grapes || 30);
+      setIsLeader(teamData.leader_id === user.id);
+
+      // Load team members using team_members table
+      const { data: memberships } = await supabase
+        .from("team_members")
+        .select("user_id, profiles(*)")
+        .eq("team_id", teamId);
+
+      if (memberships) {
+        const startOfMonth = new Date();
+        startOfMonth.setDate(1);
+        startOfMonth.setHours(0, 0, 0, 0);
+
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
+
+        const membersWithCounts = await Promise.all(
+          memberships.map(async (membership) => {
+            const member = membership.profiles as any;
+            if (!member) return null;
+            const { count } = await supabase
+              .from("practice_logs")
+              .select("*", { count: "exact", head: true })
+              .eq("user_id", member.user_id)
+              .gte("checked_at", startOfMonth.toISOString());
+
+            const { count: todayCount } = await supabase
+              .from("practice_logs")
+              .select("*", { count: "exact", head: true })
+              .eq("user_id", member.user_id)
+              .gte("checked_at", today.toISOString());
+
+            return {
+              ...member,
+              monthlyCount: count || 0,
+              todayChecked: (todayCount || 0) > 0,
+              todayCount: todayCount || 0,
+              isCurrentUser: member.user_id === user.id,
+              progress: ((member.current_grape_count || 0) / (teamData.max_grapes || 30)) * 100,
+              practice_song_name: member.practice_song_name,
+              practice_song_url: member.practice_song_url,
+            };
+          })
+        );
+
+        setTeamMembers(membersWithCounts.filter(Boolean));
+      }
+    } catch (err) {
+      console.error("loadTeamData error:", err);
+      toast.error("팀 정보를 불러오는 중 오류가 발생했습니다");
       navigate("/");
-      return;
-    }
-
-    // Load team data
-    const { data: teamData } = await supabase
-      .from("teams")
-      .select("*")
-      .eq("id", teamId)
-      .single();
-
-    if (!teamData) {
-      navigate("/");
-      return;
-    }
-
-    setTeam(teamData);
-    setMaxGrapes(teamData.max_grapes || 30);
-    setIsLeader(teamData.leader_id === user.id);
-
-    // Load team members using team_members table
-    const { data: memberships } = await supabase
-      .from("team_members")
-      .select("user_id, profiles(*)")
-      .eq("team_id", teamId);
-
-    if (memberships) {
-      const startOfMonth = new Date();
-      startOfMonth.setDate(1);
-      startOfMonth.setHours(0, 0, 0, 0);
-
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-
-      const membersWithCounts = await Promise.all(
-        memberships.map(async (membership) => {
-          const member = membership.profiles as any;
-          if (!member) return null;
-          const { count } = await supabase
-            .from("practice_logs")
-            .select("*", { count: "exact", head: true })
-            .eq("user_id", member.user_id)
-            .gte("checked_at", startOfMonth.toISOString());
-
-          const { count: todayCount } = await supabase
-            .from("practice_logs")
-            .select("*", { count: "exact", head: true })
-            .eq("user_id", member.user_id)
-            .gte("checked_at", today.toISOString());
-
-          return {
-            ...member,
-            monthlyCount: count || 0,
-            todayChecked: (todayCount || 0) > 0,
-            todayCount: todayCount || 0,
-            isCurrentUser: member.user_id === user.id,
-            progress: ((member.current_grape_count || 0) / (teamData.max_grapes || 30)) * 100,
-            practice_song_name: member.practice_song_name,
-            practice_song_url: member.practice_song_url,
-          };
-        })
-      );
-
-      setTeamMembers(membersWithCounts.filter(Boolean));
     }
   };
 
