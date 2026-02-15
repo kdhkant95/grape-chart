@@ -5,6 +5,13 @@ import type { Database } from './types';
 const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL;
 const SUPABASE_PUBLISHABLE_KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
 
+if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+  throw new Error(
+    "Supabase 환경 변수가 없습니다. Vercel(또는 배포 플랫폼)에서 " +
+    "VITE_SUPABASE_URL, VITE_SUPABASE_PUBLISHABLE_KEY 를 설정한 뒤 다시 배포해 주세요."
+  );
+}
+
 // Import the supabase client like this:
 // import { supabase } from "@/integrations/supabase/client";
 
