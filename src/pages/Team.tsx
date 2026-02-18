@@ -12,6 +12,7 @@ import { Copy, UserPlus, Settings, Check, Save, LogOut, Link2, Plus, Users } fro
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
+import grapeShareImage from "@/GrapeShare.png";
 import {
   Dialog,
   DialogContent,
@@ -251,6 +252,42 @@ const Team = () => {
     setTimeout(() => setCopied(false), 2000);
   };
 
+  // 연습 현황 공유 URL 복사 함수 (기존 기능, 나중에 수정 가능하도록 분리)
+  const handleCopyShareUrl = () => {
+    const currentMember = teamMembers.find(m => m.isCurrentUser);
+    if (currentMember) {
+      const shareUrl = `${window.location.origin}/share/${currentMember.user_id}`;
+      navigator.clipboard.writeText(shareUrl);
+      toast.success("✅ 링크가 복사되었어요!", {
+        description: "친구들에게 공유해보세요",
+      });
+    }
+  };
+
+  // 이미지 복사 함수
+  const handleCopyShareImage = async () => {
+    try {
+      // 이미지 파일 가져오기 (import된 이미지 URL 사용)
+      const response = await fetch(grapeShareImage);
+      if (!response.ok) {
+        throw new Error('이미지를 불러올 수 없습니다');
+      }
+      
+      const blob = await response.blob();
+      
+      // 클립보드에 이미지 복사
+      const clipboardItem = new ClipboardItem({ [blob.type]: blob });
+      await navigator.clipboard.write([clipboardItem]);
+      
+      toast.success("✅ 이미지가 복사되었어요!", {
+        description: "친구들에게 공유해보세요",
+      });
+    } catch (error) {
+      console.error('이미지 복사 실패:', error);
+      toast.error("이미지 복사에 실패했습니다");
+    }
+  };
+
   const handleSaveSettings = async () => {
     if (!team || !isLeader) return;
 
@@ -391,16 +428,7 @@ const Team = () => {
               variant="outline"
               size="sm"
               className="absolute top-0 right-0"
-              onClick={() => {
-                const currentMember = teamMembers.find(m => m.isCurrentUser);
-                if (currentMember) {
-                  const shareUrl = `${window.location.origin}/share/${currentMember.user_id}`;
-                  navigator.clipboard.writeText(shareUrl);
-                  toast.success("✅ 링크가 복사되었어요!", {
-                    description: "친구들에게 공유해보세요",
-                  });
-                }
-              }}
+              onClick={handleCopyShareImage}
             >
               <Link2 className="w-4 h-4 mr-2" />
               연습 현황 공유
