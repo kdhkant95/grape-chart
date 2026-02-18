@@ -264,7 +264,7 @@ const Team = () => {
     }
   };
 
-  // 이미지 복사 함수
+  // 이미지 복사 함수 (모바일 호환성 개선)
   const handleCopyShareImage = async () => {
     try {
       // 이미지 파일 가져오기 (import된 이미지 URL 사용)
@@ -274,17 +274,74 @@ const Team = () => {
       }
       
       const blob = await response.blob();
+      const file = new File([blob], 'grape-share.png', { type: blob.type });
       
-      // 클립보드에 이미지 복사
-      const clipboardItem = new ClipboardItem({ [blob.type]: blob });
-      await navigator.clipboard.write([clipboardItem]);
+      // 모바일에서 Web Share API 사용 시도
+      if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: '연습 현황 공유',
+            text: '포도알 연습 현황을 공유합니다!',
+          });
+          toast.success("✅ 이미지가 공유되었어요!", {
+            description: "친구들에게 공유해보세요",
+          });
+          return;
+        } catch (shareError: any) {
+          // 사용자가 공유를 취소한 경우는 정상 동작이므로 return
+          if (shareError.name === 'AbortError') {
+            return;
+          }
+          // 다른 에러는 fallback으로 진행
+        }
+      }
       
-      toast.success("✅ 이미지가 복사되었어요!", {
-        description: "친구들에게 공유해보세요",
+      // 데스크탑 또는 Web Share API가 없는 경우: Clipboard API 사용
+      if (navigator.clipboard && navigator.clipboard.write) {
+        try {
+          const clipboardItem = new ClipboardItem({ [blob.type]: blob });
+          await navigator.clipboard.write([clipboardItem]);
+          toast.success("✅ 이미지가 복사되었어요!", {
+            description: "친구들에게 공유해보세요",
+          });
+          return;
+        } catch (clipboardError) {
+          // Clipboard API 실패 시 fallback
+          console.warn('Clipboard API 실패:', clipboardError);
+        }
+      }
+      
+      // 모든 방법 실패 시: 이미지 다운로드 제공
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'grape-share.png';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(url);
+      
+      toast.success("✅ 이미지 다운로드가 시작되었어요!", {
+        description: "다운로드된 이미지를 공유해보세요",
       });
     } catch (error) {
-      console.error('이미지 복사 실패:', error);
-      toast.error("이미지 복사에 실패했습니다");
+      console.error('이미지 공유 실패:', error);
+      // 최종 fallback: URL 복사
+      try {
+        const currentMember = teamMembers.find(m => m.isCurrentUser);
+        if (currentMember) {
+          const shareUrl = `${window.location.origin}/share/${currentMember.user_id}`;
+          await navigator.clipboard.writeText(shareUrl);
+          toast.success("✅ 링크가 복사되었어요!", {
+            description: "이미지 대신 링크를 공유해보세요",
+          });
+        } else {
+          toast.error("이미지 공유에 실패했습니다");
+        }
+      } catch (fallbackError) {
+        toast.error("이미지 공유에 실패했습니다");
+      }
     }
   };
 
