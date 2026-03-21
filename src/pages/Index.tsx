@@ -16,6 +16,7 @@ interface Team {
   max_grapes: number;
   invite_code: string;
   leader_id: string;
+  avatar_url?: string | null;
   memberCount?: number;
   activeGoalCount?: number;
 }
@@ -311,8 +312,16 @@ const Index = () => {
                     <Card className="bg-card hover:bg-accent/50 transition-colors cursor-pointer">
                       <CardContent className="p-4 flex items-center justify-between">
                         <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-full gradient-grape shadow-grape flex items-center justify-center flex-shrink-0">
-                            <span style={{ fontSize: "22px", lineHeight: 1 }}>🎸</span>
+                          <div className="w-12 h-12 rounded-full gradient-grape shadow-grape flex items-center justify-center flex-shrink-0 overflow-hidden">
+                            {team.avatar_url ? (
+                              <img
+                                src={team.avatar_url}
+                                alt=""
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <span style={{ fontSize: "22px", lineHeight: 1 }}>🎸</span>
+                            )}
                           </div>
                           <div>
                             <div className="flex items-center gap-2">

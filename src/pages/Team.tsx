@@ -12,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Copy, UserPlus, Settings, Check, Save, LogOut, Link2, Plus, Users, Trash2, UserX, CalendarDays, Clock } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Copy, UserPlus, Settings, Check, Save, LogOut, Link2, Plus, Users, Trash2, UserX, CalendarDays, Clock, Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -154,6 +155,14 @@ const Team = () => {
   const [penaltyTarget, setPenaltyTarget] = useState<any>(null);
   const [penaltyConfirmOpen, setPenaltyConfirmOpen] = useState(false);
   const [penaltyGranting, setPenaltyGranting] = useState(false);
+
+  // 팀 프로필 편집 팝업
+  const [isTeamEditOpen, setIsTeamEditOpen] = useState(false);
+  const [teamEditName, setTeamEditName] = useState("");
+  const [teamEditBio, setTeamEditBio] = useState("");
+  const [teamEditAvatarUrl, setTeamEditAvatarUrl] = useState<string | null>(null);
+  const [teamEditAvatarFile, setTeamEditAvatarFile] = useState<File | null>(null);
+  const [teamEditSaving, setTeamEditSaving] = useState(false);
 
   // 전체 연습 팝업
   const [popupGoal, setPopupGoal] = useState<any>(null);
@@ -826,6 +835,63 @@ const Team = () => {
     loadTeamData();
   };
 
+  const handleOpenTeamEdit = () => {
+    setTeamEditName(team?.name ?? "");
+    setTeamEditBio(team?.bio ?? "");
+    setTeamEditAvatarUrl(team?.avatar_url ?? null);
+    setTeamEditAvatarFile(null);
+    setIsTeamEditOpen(true);
+  };
+
+  const handleTeamAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      toast.error("이미지는 2MB 이하만 업로드할 수 있어요.");
+      return;
+    }
+    setTeamEditAvatarFile(file);
+    setTeamEditAvatarUrl(URL.createObjectURL(file));
+  };
+
+  const handleSaveTeamProfile = async () => {
+    if (!user || !teamId || !isLeader) return;
+    const name = teamEditName.trim();
+    if (!name) { toast.error("팀 이름을 입력해주세요."); return; }
+    setTeamEditSaving(true);
+    try {
+      let avatarUrl = team?.avatar_url ?? null;
+
+      if (teamEditAvatarFile) {
+        const ext = teamEditAvatarFile.name.split(".").pop() ?? "png";
+        // ⚠️ storage path에 ? 문자 불가 — 캐시 버스팅은 public URL에만 적용
+        const storagePath = `teams/${teamId}/avatar.${ext}`;
+        const { error: uploadErr } = await supabase.storage
+          .from("profiles")
+          .upload(storagePath, teamEditAvatarFile, { upsert: true });
+        if (uploadErr) throw new Error(`이미지 업로드 실패: ${uploadErr.message}`);
+        const { data: urlData } = supabase.storage.from("profiles").getPublicUrl(storagePath);
+        avatarUrl = `${urlData.publicUrl}?t=${Date.now()}`;
+      }
+
+      const { error } = await supabase
+        .from("teams")
+        .update({ name, bio: teamEditBio.trim() || null, avatar_url: avatarUrl })
+        .eq("id", teamId);
+      if (error) throw new Error(`팀 정보 저장 실패: ${error.message}`);
+
+      toast.success("팀 프로필이 저장됐어요.");
+      setIsTeamEditOpen(false);
+      loadTeamData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "알 수 없는 오류";
+      toast.error(msg);
+      console.error("[TeamProfileSave]", err);
+    } finally {
+      setTeamEditSaving(false);
+    }
+  };
+
   const handleAddGoalLog = async () => {
     if (!user || !selectedGoal?.id) return;
     if (!selectedParticipantId || selectedParticipantId !== user.id) return;
@@ -1023,52 +1089,100 @@ const Team = () => {
       <main className="container mx-auto px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-8">
           {/* Team Header — Figma 40:3799 */}
-          <div className="flex items-center" style={{ height: "64px" }}>
-            {/* Icon: 64×64, gradient-grape circle, 36px emoji */}
-            <div className="flex-shrink-0 w-[64px] h-[64px] rounded-full gradient-grape shadow-grape flex items-center justify-center">
-              <span style={{ fontSize: "36px", lineHeight: "40px" }}>🎸</span>
-            </div>
+          <div className="space-y-3">
+            <div className="flex items-center" style={{ height: "64px" }}>
+              {/* Icon: 64×64, gradient-grape circle or team avatar */}
+              <div className="relative flex-shrink-0">
+                <div className="w-[64px] h-[64px] rounded-full gradient-grape shadow-grape flex items-center justify-center overflow-hidden">
+                  {team.avatar_url ? (
+                    <img src={team.avatar_url} alt="팀 아바타" className="w-full h-full object-cover" />
+                  ) : (
+                    <span style={{ fontSize: "36px", lineHeight: "40px" }}>🎸</span>
+                  )}
+                </div>
+                {isLeader && (
+                  <button
+                    type="button"
+                    onClick={handleOpenTeamEdit}
+                    className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-[#e6e0eb] shadow-sm flex items-center justify-center hover:bg-muted/50 transition-colors"
+                    aria-label="팀 프로필 편집"
+                  >
+                    <Pencil className="w-3 h-3 text-[#6b7280]" />
+                  </button>
+                )}
+              </div>
 
-            {/* Team name: 16px gap from icon, 24px bold */}
-            <div className="flex-1 min-w-0 ml-[16px]">
-              <h1
-                className="font-bold truncate"
-                style={{ fontSize: "24px", lineHeight: "32px", color: "#1a0d26" }}
-              >
-                {team.name}
-              </h1>
-            </div>
+              {/* Team name */}
+              <div className="flex-1 min-w-0 ml-[16px]">
+                <h1
+                  className="font-bold truncate"
+                  style={{ fontSize: "24px", lineHeight: "32px", color: "#1a0d26" }}
+                >
+                  {team.name}
+                </h1>
+              </div>
 
-            {/* Buttons: 16px gap from name, 초대 + 연습 추가 */}
-            <div className="flex items-center gap-[8px] ml-[16px] flex-shrink-0">
-              {/* 초대: 74×36, cornerRadius 14, ghost (no fill/border) */}
-              <button
-                type="button"
-                className="inline-flex items-center gap-[8px] rounded-[14px] px-[12px] text-[14px] font-medium text-[#1a0d26] hover:bg-black/5 transition-colors"
-                style={{ height: "36px" }}
-                onClick={handleCopyLink}
-              >
-                <Link2 className="w-4 h-4 flex-shrink-0" />
-                초대
-              </button>
-
-              {/* 연습 추가: 105×40, cornerRadius 14, #faf9fb fill, #e6e0eb border */}
-              {isLeader && (
+              {/* Buttons */}
+              <div className="flex items-center gap-[8px] ml-[16px] flex-shrink-0">
                 <button
                   type="button"
-                  className="inline-flex items-center gap-[8px] rounded-[14px] px-[13px] text-[14px] font-medium text-[#1a0d26] hover:bg-muted/30 transition-colors"
-                  style={{
-                    height: "40px",
-                    backgroundColor: "#faf9fb",
-                    border: "1px solid #e6e0eb",
-                  }}
-                  onClick={() => setIsPracticeModalOpen(true)}
+                  className="inline-flex items-center gap-[8px] rounded-[14px] px-[12px] text-[14px] font-medium text-[#1a0d26] hover:bg-black/5 transition-colors"
+                  style={{ height: "36px" }}
+                  onClick={handleCopyLink}
                 >
-                  <Plus className="w-4 h-4 flex-shrink-0" />
-                  연습 추가
+                  <Link2 className="w-4 h-4 flex-shrink-0" />
+                  초대
                 </button>
-              )}
+                {isLeader && (
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-[8px] rounded-[14px] px-[13px] text-[14px] font-medium text-[#1a0d26] hover:bg-muted/30 transition-colors"
+                    style={{
+                      height: "40px",
+                      backgroundColor: "#faf9fb",
+                      border: "1px solid #e6e0eb",
+                    }}
+                    onClick={() => setIsPracticeModalOpen(true)}
+                  >
+                    <Plus className="w-4 h-4 flex-shrink-0" />
+                    연습 추가
+                  </button>
+                )}
+              </div>
             </div>
+
+            {/* 말풍선: bio가 있을 때만 표시 */}
+            {team.bio && (
+              <div className="ml-[16px]">
+                <div className="relative inline-block max-w-full">
+                  {/* 말풍선 꼬리 (위쪽, 좌측 아바타 방향) */}
+                  <div
+                    className="absolute -top-[9px] left-5"
+                    style={{
+                      width: 0, height: 0,
+                      borderLeft: "8px solid transparent",
+                      borderRight: "8px solid transparent",
+                      borderBottom: "9px solid #e6e0eb",
+                    }}
+                  />
+                  <div
+                    className="absolute -top-[7px] left-5"
+                    style={{
+                      width: 0, height: 0,
+                      borderLeft: "8px solid transparent",
+                      borderRight: "8px solid transparent",
+                      borderBottom: "8px solid #faf9fb",
+                    }}
+                  />
+                  <div
+                    className="rounded-2xl px-4 py-2.5 text-sm text-[#1a0d26] shadow-sm"
+                    style={{ backgroundColor: "#faf9fb", border: "1px solid #e6e0eb" }}
+                  >
+                    {team.bio}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <Tabs
@@ -2311,6 +2425,78 @@ const Team = () => {
               건너뛰기
             </Button>
           )}
+        </DialogContent>
+      </Dialog>
+
+      {/* 팀 프로필 편집 팝업 */}
+      <Dialog open={isTeamEditOpen} onOpenChange={setIsTeamEditOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>팀 프로필 편집</DialogTitle>
+            <DialogDescription>팀 이미지, 이름, 한 줄 소개를 수정할 수 있어요.</DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-5 py-2">
+            {/* 팀 아바타 */}
+            <div className="flex flex-col items-center gap-3">
+              <label htmlFor="team-avatar-input" className="cursor-pointer group relative">
+                <div className="w-20 h-20 rounded-full gradient-grape shadow-grape flex items-center justify-center overflow-hidden ring-2 ring-offset-2 ring-transparent group-hover:ring-primary/40 transition-all">
+                  {teamEditAvatarUrl ? (
+                    <img src={teamEditAvatarUrl} alt="팀 아바타" className="w-full h-full object-cover" />
+                  ) : (
+                    <span style={{ fontSize: "40px", lineHeight: 1 }}>🎸</span>
+                  )}
+                </div>
+                <div className="absolute bottom-0 right-0 w-6 h-6 rounded-full bg-white border border-[#e6e0eb] shadow flex items-center justify-center">
+                  <Pencil className="w-3 h-3 text-[#6b7280]" />
+                </div>
+              </label>
+              <input
+                id="team-avatar-input"
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleTeamAvatarChange}
+              />
+              <p className="text-xs text-muted-foreground">이미지를 눌러 변경 (최대 2MB)</p>
+            </div>
+
+            {/* 팀 이름 */}
+            <div className="space-y-1.5">
+              <Label htmlFor="team-edit-name">팀 이름</Label>
+              <Input
+                id="team-edit-name"
+                value={teamEditName}
+                onChange={(e) => setTeamEditName(e.target.value)}
+                maxLength={30}
+                placeholder="팀 이름을 입력하세요"
+              />
+            </div>
+
+            {/* 한 줄 소개 */}
+            <div className="space-y-1.5">
+              <Label htmlFor="team-edit-bio">한 줄 소개</Label>
+              <Textarea
+                id="team-edit-bio"
+                value={teamEditBio}
+                onChange={(e) => setTeamEditBio(e.target.value)}
+                maxLength={60}
+                rows={2}
+                placeholder="팀을 한 줄로 소개해보세요"
+                className="resize-none"
+              />
+              <p className="text-xs text-muted-foreground text-right">{teamEditBio.length}/60</p>
+            </div>
+
+            {/* 저장 버튼 */}
+            <Button
+              className="w-full gradient-grape"
+              onClick={handleSaveTeamProfile}
+              disabled={teamEditSaving}
+            >
+              {teamEditSaving ? "저장 중..." : "저장하기"}
+            </Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>
