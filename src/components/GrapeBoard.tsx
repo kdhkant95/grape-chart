@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import GrapeSticker from "./GrapeSticker";
 import { cn } from "@/lib/utils";
+import grapeHeadImg from "@/assets/grape/grape-head@2x.png";
 
 interface GrapeBoardProps {
   totalSlots?: number;
@@ -10,6 +11,11 @@ interface GrapeBoardProps {
   canClick?: boolean;
   className?: string;
   showGoldenAnimation?: boolean;
+  variant?: "card" | "plain";
+  showProgressText?: boolean;
+  showInstruction?: boolean;
+  stickerSizePx?: number;
+  gapPx?: number;
 }
 
 const GrapeBoard = ({ 
@@ -20,6 +26,11 @@ const GrapeBoard = ({
   canClick = true,
   className,
   showGoldenAnimation = false,
+  variant = "card",
+  showProgressText = true,
+  showInstruction = true,
+  stickerSizePx,
+  gapPx,
 }: GrapeBoardProps) => {
   const [animatingIndex, setAnimatingIndex] = useState<number | null>(null);
   
@@ -36,14 +47,38 @@ const GrapeBoard = ({
 
   // Generate grape cluster rows based on totalSlots
   const generateRows = (total: number) => {
+    // 10-slot layout (matches design asset)
+    if (total <= 10) {
+      return [
+        { count: 2, offset: 0 },
+        { count: 3, offset: 0 },
+        { count: 3, offset: 0 },
+        { count: 2, offset: 0 },
+      ];
+    }
+
+    // 20-slot layout (matches design asset)
+    if (total <= 20) {
+      return [
+        { count: 2, offset: 0 },
+        { count: 4, offset: 0 },
+        { count: 4, offset: 0 },
+        { count: 4, offset: 0 },
+        { count: 3, offset: 0 },
+        { count: 2, offset: 0 },
+        { count: 1, offset: 0 },
+      ];
+    }
+
     if (total <= 30) {
       return [
+        { count: 2, offset: 0 },
         { count: 4, offset: 0 },
-        { count: 5, offset: -0.5 },
-        { count: 6, offset: 0 },
-        { count: 5, offset: 0.5 },
         { count: 5, offset: 0 },
-        { count: 3, offset: 0.5 },
+        { count: 5, offset: 0 },
+        { count: 5, offset: 0 },
+        { count: 4, offset: 0 },
+        { count: 3, offset: 0 },
         { count: 2, offset: 0 },
       ];
     } else if (total <= 50) {
@@ -77,6 +112,8 @@ const GrapeBoard = ({
 
   const rows = generateRows(totalSlots);
   let stickerIndex = 0;
+  const resolvedGapPx = gapPx ?? 6;
+  const rowStep = (stickerSizePx ?? 40) + resolvedGapPx;
 
   return (
     <div className={cn("flex flex-col items-center gap-6", className)}>
@@ -89,17 +126,25 @@ const GrapeBoard = ({
       )}
 
       {/* Grape Cluster */}
-      <div className={cn(
-        "relative p-8 rounded-3xl bg-card shadow-card transition-all duration-500",
-        showGoldenAnimation && "animate-golden-shimmer"
-      )}>
+      <div
+        className={cn(
+          "relative transition-all duration-500",
+          variant === "card" && "p-8 rounded-3xl bg-card shadow-card",
+          variant === "plain" && "p-0",
+          showGoldenAnimation && "animate-golden-shimmer",
+        )}
+      >
         {/* Stem */}
-        <div className="absolute top-2 left-1/2 -translate-x-1/2 w-2 h-6 bg-gradient-to-b from-green-600 to-green-500 rounded-full" />
-        <div className="absolute top-6 left-1/2 -translate-x-1/2 -translate-y-1/2">
-          <div className="w-8 h-4 border-t-4 border-green-500 rounded-t-full" />
-        </div>
+        <img
+          src={grapeHeadImg}
+          alt=""
+          aria-hidden="true"
+          className="absolute left-1/2 -translate-x-1/2"
+          style={{ top: 0, width: "48px", height: "24px", objectFit: "contain" }}
+        />
 
-        <div className="flex flex-col items-center gap-1 pt-4">
+        <div className="flex flex-col items-center pt-[28px]"
+          style={{ rowGap: `${resolvedGapPx}px` }}>
           {rows.map((row, rowIndex) => {
             const rowStickers = [];
             for (let i = 0; i < row.count && stickerIndex < totalSlots; i++) {
@@ -114,6 +159,7 @@ const GrapeBoard = ({
                   filled={isFilled || showGoldenAnimation}
                   isGolden={showGoldenAnimation}
                   size="md"
+                  customSizePx={stickerSizePx}
                   delay={isFilled ? currentIndex * 30 : 0}
                   onClick={isNextToFill && canClick ? () => handleGrapeClick(currentIndex) : undefined}
                   animated={isAnimating}
@@ -122,10 +168,13 @@ const GrapeBoard = ({
               stickerIndex++;
             }
             return (
-              <div 
-                key={rowIndex} 
-                className="flex gap-1"
-                style={{ marginLeft: `${row.offset * 44}px` }}
+              <div
+                key={rowIndex}
+                className="flex justify-center"
+                style={{
+                  gap: `${resolvedGapPx}px`,
+                  ...(row.offset ? { transform: `translateX(${row.offset * rowStep}px)` } : {}),
+                }}
               >
                 {rowStickers}
               </div>
@@ -134,23 +183,25 @@ const GrapeBoard = ({
         </div>
 
         {/* Progress Text */}
-        <div className="mt-4 text-center">
-          <p className="text-sm text-muted-foreground">
-            {showGoldenAnimation ? (
-              <span className="text-golden font-semibold">🎉 한 판 완성!</span>
-            ) : (
-              <>
-                <span className="font-bold text-primary">{displayFilled}</span>
-                <span className="mx-1">/</span>
-                <span>{totalSlots}</span>
-              </>
-            )}
-          </p>
-        </div>
+        {showProgressText && (
+          <div className="mt-4 text-center">
+            <p className="text-sm text-muted-foreground">
+              {showGoldenAnimation ? (
+                <span className="text-golden font-semibold">🎉 한 판 완성!</span>
+              ) : (
+                <>
+                  <span className="font-bold text-primary">{displayFilled}</span>
+                  <span className="mx-1">/</span>
+                  <span>{totalSlots}</span>
+                </>
+              )}
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Click instruction */}
-      {canClick && !showGoldenAnimation && (
+      {showInstruction && canClick && !showGoldenAnimation && (
         <p className="text-sm text-muted-foreground animate-pulse">
           연습을 완료했다면 다음 포도알을 클릭하세요! 🍇
         </p>

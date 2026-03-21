@@ -3,13 +3,23 @@ import GrapeBoard from "./GrapeBoard";
 import GoldenGrapeModal from "./GoldenGrapeModal";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Music, ExternalLink, Edit2, Trophy } from "lucide-react";
+import { Music, ExternalLink, Edit2, Trophy, UserX } from "lucide-react";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -28,6 +38,8 @@ interface MemberDetailModalProps {
     isCurrentUser?: boolean;
   } | null;
   maxGrapes: number;
+  teamId?: string | null;
+  isLeader?: boolean;
   onUpdate?: () => void;
 }
 
@@ -36,12 +48,15 @@ const MemberDetailModal = ({
   onOpenChange,
   member,
   maxGrapes,
+  teamId,
+  isLeader = false,
   onUpdate,
 }: MemberDetailModalProps) => {
   const [grapeCount, setGrapeCount] = useState(0);
   const [goldenGrapes, setGoldenGrapes] = useState(0);
   const [showGoldenModal, setShowGoldenModal] = useState(false);
   const [showGoldenAnimation, setShowGoldenAnimation] = useState(false);
+  const [isKickDialogOpen, setIsKickDialogOpen] = useState(false);
   
   // Song editing state
   const [isEditingSong, setIsEditingSong] = useState(false);
@@ -56,8 +71,29 @@ const MemberDetailModal = ({
       setSongName(member.practice_song_name || "");
       setSongUrl(member.practice_song_url || "");
       setIsEditingSong(false);
+      setIsKickDialogOpen(false);
     }
   }, [open, member]);
+
+  const handleKickMember = async () => {
+    if (!teamId || !member || member.isCurrentUser || !isLeader) return;
+
+    const { error } = await supabase.rpc("kick_team_member", {
+      _team_id: teamId,
+      _user_id: member.user_id,
+    });
+
+    if (error) {
+      console.error("Kick member error:", error);
+      toast.error("멤버 강퇴에 실패했습니다.");
+      return;
+    }
+
+    toast.success("멤버를 강퇴했습니다.");
+    setIsKickDialogOpen(false);
+    onOpenChange(false);
+    onUpdate?.();
+  };
 
   const handleGrapeClick = async () => {
     if (!member?.isCurrentUser) return;
@@ -183,6 +219,17 @@ const MemberDetailModal = ({
                   황금포도 {goldenGrapes}개
                 </div>
               </div>
+              {isLeader && !member.isCurrentUser && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="ml-auto text-destructive hover:text-destructive hover:bg-destructive/10"
+                  onClick={() => setIsKickDialogOpen(true)}
+                >
+                  <UserX className="w-4 h-4 mr-2" />
+                  강퇴
+                </Button>
+              )}
             </DialogTitle>
           </DialogHeader>
 
@@ -292,6 +339,26 @@ const MemberDetailModal = ({
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={isKickDialogOpen} onOpenChange={setIsKickDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>멤버를 강퇴하시겠습니까?</AlertDialogTitle>
+            <AlertDialogDescription>
+              강퇴하면 해당 멤버는 더 이상 팀 정보를 볼 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleKickMember}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              강퇴하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <GoldenGrapeModal
         open={showGoldenModal}

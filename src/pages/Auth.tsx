@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -21,12 +21,16 @@ const Auth = () => {
   
   const { signIn, signUp, user } = useAuth();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+
+  const redirectParam = searchParams.get("redirect");
+  const safeRedirect = redirectParam && redirectParam.startsWith("/") ? redirectParam : "/";
 
   useEffect(() => {
     if (user) {
-      navigate("/");
+      navigate(safeRedirect, { replace: true });
     }
-  }, [user, navigate]);
+  }, [user, navigate, safeRedirect]);
 
   const validateForm = () => {
     const newErrors: { email?: string; password?: string; nickname?: string } = {};
@@ -70,7 +74,7 @@ const Auth = () => {
           }
         } else {
           toast.success("로그인 성공!");
-          navigate("/");
+          navigate(safeRedirect, { replace: true });
         }
       } else {
         const { error } = await signUp(email, password, nickname);

@@ -26,12 +26,46 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const ensureProfile = async (currentUser: User) => {
+    const { data: existingProfile, error: selectError } = await supabase
+      .from("profiles")
+      .select("user_id")
+      .eq("user_id", currentUser.id)
+      .maybeSingle();
+
+    if (selectError) {
+      console.error("Profile lookup error:", selectError);
+      return;
+    }
+
+    if (existingProfile) return;
+
+    const nicknameFromMeta =
+      typeof currentUser.user_metadata?.nickname === "string"
+        ? (currentUser.user_metadata.nickname as string)
+        : undefined;
+    const fallbackNickname = currentUser.email?.split("@")[0] ?? "사용자";
+    const nickname = (nicknameFromMeta ?? fallbackNickname).slice(0, 20);
+
+    const { error: insertError } = await supabase.from("profiles").insert({
+      user_id: currentUser.id,
+      nickname,
+    });
+
+    if (insertError) {
+      console.error("Profile creation error:", insertError);
+    }
+  };
+
   useEffect(() => {
     // Set up auth state listener FIRST
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event, session) => {
         setSession(session);
         setUser(session?.user ?? null);
+        if (event === "SIGNED_IN" && session?.user) {
+          void ensureProfile(session.user);
+        }
         setLoading(false);
       }
     );
@@ -40,6 +74,9 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
       setUser(session?.user ?? null);
+      if (session?.user) {
+        void ensureProfile(session.user);
+      }
       setLoading(false);
     }).catch((err) => {
       console.error("getSession error:", err);
@@ -52,7 +89,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signUp = async (email: string, password: string, nickname: string) => {
     const redirectUrl = `${window.location.origin}/`;
     
-    const { data, error } = await supabase.auth.signUp({
+    const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -65,35 +102,18 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       return { error };
     }
 
-    // Create profile after signup - 실패하면 회원가입도 실패로 처리
-    if (data.user) {
-      const { error: profileError } = await supabase
-        .from("profiles")
-        .insert({
-          user_id: data.user.id,
-          nickname,
-        });
-
-      if (profileError) {
-        console.error("Profile creation error:", profileError);
-        
-        // profiles 생성 실패 시 auth 사용자도 삭제 (정리)
-        // 단, Supabase는 클라이언트에서 다른 사용자 삭제 불가하므로
-        // 이 경우 에러만 반환하고, 다음 로그인 시 ensureProfile로 복구됨
-        return { 
-          error: new Error("프로필 생성에 실패했습니다. 다시 시도해 주세요.") 
-        };
-      }
-    }
-
     return { error: null };
   };
 
   const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
     });
+
+    if (!error && data.user) {
+      await ensureProfile(data.user);
+    }
 
     return { error };
   };

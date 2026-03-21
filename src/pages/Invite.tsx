@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -10,6 +10,11 @@ const Invite = () => {
   const navigate = useNavigate();
   const [isJoining, setIsJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const redirectToAuth = useMemo(() => {
+    const invitePath = `/invite/${code ?? ""}`;
+    return `/auth?redirect=${encodeURIComponent(invitePath)}`;
+  }, [code]);
 
   const joinTeam = async (inviteCode: string) => {
     if (!user || isJoining) return;
@@ -26,17 +31,24 @@ const Invite = () => {
         .single();
 
       if (teamError || !team) {
+        toast.error("팀 가입에 실패했습니다.");
         setError("유효하지 않은 초대 코드입니다.");
         return;
       }
 
       // Check if user is already a member of this team
-      const { data: existingMembership } = await supabase
+      const { data: existingMembership, error: membershipError } = await supabase
         .from("team_members")
         .select("id")
         .eq("user_id", user.id)
         .eq("team_id", team.id)
-        .single();
+        .maybeSingle();
+
+      if (membershipError) {
+        toast.error("팀 가입에 실패했습니다.");
+        setError("팀 가입에 실패했습니다.");
+        return;
+      }
 
       if (existingMembership) {
         toast.info("이미 해당 팀의 멤버입니다.");
@@ -53,14 +65,16 @@ const Invite = () => {
         });
 
       if (joinError) {
-        setError("팀 가입 중 오류가 발생했습니다.");
+        toast.error("팀 가입에 실패했습니다.");
+        setError("팀 가입에 실패했습니다.");
         return;
       }
 
-      toast.success(`${team.name} 팀에 가입되었습니다!`);
+      toast.success(`팀 ${team.name}에 가입하였습니다!`);
       navigate(`/team?id=${team.id}`);
     } catch (err) {
-      setError("팀 가입 중 오류가 발생했습니다.");
+      toast.error("팀 가입에 실패했습니다.");
+      setError("팀 가입에 실패했습니다.");
     } finally {
       setIsJoining(false);
     }
@@ -71,14 +85,14 @@ const Invite = () => {
 
     if (!user) {
       // Redirect to auth with return path
-      navigate(`/auth?redirect=/invite/${code}`);
+      navigate(redirectToAuth, { replace: true });
       return;
     }
 
     if (code) {
       joinTeam(code);
     }
-  }, [user, loading, code]);
+  }, [user, loading, code, redirectToAuth]);
 
   if (loading || isJoining) {
     return (

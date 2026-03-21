@@ -1,18 +1,22 @@
-import { useState, useEffect } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import Header from "@/components/Header";
 import TeamMemberCard from "@/components/TeamMemberCard";
 import MemberDetailModal from "@/components/MemberDetailModal";
 import CreateTeamModal from "@/components/CreateTeamModal";
+import CreatePracticeGoalModal from "@/components/CreatePracticeGoalModal";
+import GrapeBoard from "@/components/GrapeBoard";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Copy, UserPlus, Settings, Check, Save, LogOut, Link2, Plus, Users } from "lucide-react";
+import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Copy, UserPlus, Settings, Check, Save, LogOut, Link2, Plus, Users, Trash2, UserX, CalendarDays, Clock } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import grapeShareImage from "@/GrapeShare.png";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import useEmblaCarousel from "embla-carousel-react";
 import {
   Dialog,
   DialogContent,
@@ -43,10 +47,73 @@ const Team = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const teamId = searchParams.get("id");
+
+  // Designer-friendly local preview mode (no DB migrations required)
+  // - Enable explicitly via VITE_USE_MOCK_DATA
+  // - Or auto-fallback for "Test" team when backend tables/RPC are missing
+  const useMockDataFlag =
+    String(import.meta.env.VITE_USE_MOCK_DATA ?? "").toLowerCase() === "true" ||
+    String(import.meta.env.VITE_USE_MOCK_DATA ?? "") === "1";
+
+  const makeMockGoals = (tid: string) => [
+    {
+      id: "mock-goal-10",
+      team_id: tid,
+      name: "10알 목표",
+      start_date: "2026-03-26",
+      end_date: "2026-03-31",
+      grape_count: 10,
+      description: "디자인 확인용 목데이터(10알)",
+      created_at: new Date().toISOString(),
+    },
+    {
+      id: "mock-goal-20",
+      team_id: tid,
+      name: "20알 목표",
+      start_date: "2026-03-26",
+      end_date: "2026-03-31",
+      grape_count: 20,
+      description: "디자인 확인용 목데이터(20알)",
+      created_at: new Date(Date.now() - 1000 * 60).toISOString(),
+    },
+    {
+      id: "mock-goal-30",
+      team_id: tid,
+      name: "30알 목표",
+      start_date: "2026-03-26",
+      end_date: "2026-03-31",
+      grape_count: 30,
+      description: "디자인 확인용 목데이터(30알)",
+      created_at: new Date(Date.now() - 1000 * 120).toISOString(),
+    },
+  ];
+
+  const isMissingBackendForGoals = (err: any) => {
+    const msg = String(err?.message ?? "");
+    const code = String(err?.code ?? "");
+    return (
+      code === "42P01" || // relation does not exist
+      code === "42883" || // function does not exist
+      /practice_goals.*does not exist/i.test(msg) ||
+      /practice_goal_logs.*does not exist/i.test(msg) ||
+      /get_goal_participants.*does not exist/i.test(msg) ||
+      /add_goal_log.*does not exist/i.test(msg) ||
+      /Could not find the table/i.test(msg)
+    );
+  };
   
   const [copied, setCopied] = useState(false);
   const [team, setTeam] = useState<any>(null);
   const [teamMembers, setTeamMembers] = useState<any[]>([]);
+  const [practiceGoals, setPracticeGoals] = useState<any[]>([]);
+  const [isPracticeModalOpen, setIsPracticeModalOpen] = useState(false);
+  const [goalToDelete, setGoalToDelete] = useState<any>(null);
+  const [isDeleteGoalDialogOpen, setIsDeleteGoalDialogOpen] = useState(false);
+  const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
+  const [goalParticipants, setGoalParticipants] = useState<any[]>([]);
+  const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
+  const [goalCountsByUser, setGoalCountsByUser] = useState<Record<string, number>>({});
+  const [shareEmphasis, setShareEmphasis] = useState(false);
   const [isLeader, setIsLeader] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [maxGrapes, setMaxGrapes] = useState(30);
@@ -54,9 +121,25 @@ const Team = () => {
   const [selectedMember, setSelectedMember] = useState<any>(null);
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [isLeaveDialogOpen, setIsLeaveDialogOpen] = useState(false);
+  const [isDisbandDialogOpen, setIsDisbandDialogOpen] = useState(false);
   const [checkingMyTeam, setCheckingMyTeam] = useState(true);
   const [showNoTeamView, setShowNoTeamView] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<"progress" | "goals" | "members">("progress");
+  const [emblaRef, emblaApi] = useEmblaCarousel({ loop: false, align: "center" });
+  const [goalIndex, setGoalIndex] = useState(0);
+  const [memberPage, setMemberPage] = useState(1);
+  const MEMBERS_PER_PAGE = 10;
+  const [goalsPage, setGoalsPage] = useState(1);
+  const [goalsSortOrder, setGoalsSortOrder] = useState<"newest" | "oldest">("newest");
+  const GOALS_PER_PAGE = 8;
+
+  // 전체 연습 팝업
+  const [popupGoal, setPopupGoal] = useState<any>(null);
+  const [popupParticipants, setPopupParticipants] = useState<any[]>([]);
+  const [popupCountsByUser, setPopupCountsByUser] = useState<Record<string, number>>({});
+  const [popupSelectedParticipantId, setPopupSelectedParticipantId] = useState<string | null>(null);
+  const [popupLoading, setPopupLoading] = useState(false);
 
   // teamId가 없을 때: 내 팀이 있으면 해당 팀 페이지로 이동, 없으면 팀 추가 권장 화면 표시
   useEffect(() => {
@@ -109,8 +192,14 @@ const Team = () => {
         .eq("id", teamId)
         .maybeSingle();
 
-      if (teamError || !teamData) {
+      if (teamError) {
         toast.error("팀 정보를 불러올 수 없습니다");
+        navigate("/");
+        return;
+      }
+
+      if (!teamData) {
+        toast.error("팀이 해체되었습니다");
         navigate("/");
         return;
       }
@@ -119,10 +208,36 @@ const Team = () => {
       setMaxGrapes(teamData.max_grapes || 30);
       setIsLeader(teamData.leader_id === user.id);
 
+      if (useMockDataFlag && teamData.name === "Test") {
+        const mockGoals = makeMockGoals(teamId);
+        setPracticeGoals(mockGoals);
+        setSelectedGoalId((prev) => prev ?? mockGoals[0]?.id ?? null);
+      } else {
+        const { data: goalData, error: goalError } = await supabase
+          .from("practice_goals")
+          .select("*")
+          .eq("team_id", teamId)
+          .order("created_at", { ascending: false });
+
+        if (goalError) {
+          console.error("Practice goals load error:", goalError);
+          // auto-fallback for designers when backend is not ready
+          if (teamData.name === "Test" && isMissingBackendForGoals(goalError)) {
+            const mockGoals = makeMockGoals(teamId);
+            setPracticeGoals(mockGoals);
+            setSelectedGoalId((prev) => prev ?? mockGoals[0]?.id ?? null);
+          }
+        } else {
+          setPracticeGoals(goalData ?? []);
+          const first = (goalData ?? [])[0];
+          setSelectedGoalId((prev) => prev ?? first?.id ?? null);
+        }
+      }
+
       // Load team members using team_members table
       const { data: memberships } = await supabase
         .from("team_members")
-        .select("user_id, profiles(*)")
+        .select("user_id, joined_at, profiles(*)")
         .eq("team_id", teamId);
 
       if (memberships) {
@@ -149,8 +264,18 @@ const Team = () => {
               .eq("user_id", member.user_id)
               .gte("checked_at", today.toISOString());
 
+            const { data: lastLog } = await supabase
+              .from("practice_logs")
+              .select("checked_at")
+              .eq("user_id", member.user_id)
+              .order("checked_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+
             return {
               ...member,
+              joined_at: (membership as any).joined_at ?? null,
+              last_visited_at: lastLog?.checked_at ?? null,
               monthlyCount: count || 0,
               todayChecked: (todayCount || 0) > 0,
               todayCount: todayCount || 0,
@@ -168,6 +293,200 @@ const Team = () => {
       console.error("loadTeamData error:", err);
       toast.error("팀 정보를 불러오는 중 오류가 발생했습니다");
       navigate("/");
+    }
+  };
+
+  // 팀 삭제(해체) 감지: 팀원이 팀 화면을 보고 있을 때 팀이 삭제되면 알림 후 이동
+  useEffect(() => {
+    if (!user || !teamId) return;
+
+    const channel = supabase
+      .channel(`team-delete-${teamId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "DELETE",
+          schema: "public",
+          table: "teams",
+          filter: `id=eq.${teamId}`,
+        },
+        () => {
+          toast.error("팀이 해체되었습니다");
+          navigate("/");
+        },
+      )
+      .subscribe();
+
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user, teamId, navigate]);
+
+  const selectedGoal = useMemo(
+    () => practiceGoals.find((g) => g.id === selectedGoalId) ?? practiceGoals[0] ?? null,
+    [practiceGoals, selectedGoalId],
+  );
+
+  useEffect(() => {
+    if (!emblaApi) return;
+    const onSelect = () => {
+      const idx = emblaApi.selectedScrollSnap();
+      setGoalIndex(idx);
+      const g = practiceGoals[idx];
+      if (g?.id && g.id !== selectedGoalId) {
+        setSelectedGoalId(g.id);
+        setSelectedParticipantId(null);
+      }
+    };
+    emblaApi.on("select", onSelect);
+    onSelect();
+    return () => {
+      emblaApi.off("select", onSelect);
+    };
+  }, [emblaApi, practiceGoals, selectedGoalId]);
+
+  useEffect(() => {
+    if (!emblaApi) return;
+    const idx = practiceGoals.findIndex((g) => g.id === selectedGoalId);
+    if (idx >= 0 && idx !== goalIndex) {
+      emblaApi.scrollTo(idx);
+    }
+  }, [emblaApi, practiceGoals, selectedGoalId, goalIndex]);
+
+  useEffect(() => {
+    if (!selectedGoal?.id) return;
+    setSelectedGoalId(selectedGoal.id);
+  }, [selectedGoal?.id]);
+
+  /** 목표의 진행 상태를 반환하는 단일 진실 소스 */
+  const getGoalStatus = (g: any): "upcoming" | "active" | "ended" => {
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (todayStr < g.start_date) return "upcoming";
+    if (todayStr <= g.end_date)  return "active";
+    return "ended";
+  };
+
+  /** 기존 호환성 유지: 색칠 가능 여부 (active 상태만 true) */
+  const isWithinGoalDate = (g: any) => getGoalStatus(g) === "active";
+
+  const loadGoalProgress = async (goalId: string) => {
+    // Mock progress for local UI preview
+    if ((useMockDataFlag || goalId.startsWith("mock-goal-")) && team?.name === "Test") {
+      const participants =
+        teamMembers.length > 0
+          ? teamMembers.map((m) => ({
+              user_id: m.user_id,
+              nickname: m.nickname,
+              avatar_url: m.avatar_url,
+              status: "active",
+            }))
+          : user
+            ? [{ user_id: user.id, nickname: "나", avatar_url: null, status: "active" }]
+            : [];
+
+      setGoalParticipants(participants);
+      const me = participants.find((p: any) => p.user_id === user?.id);
+      setSelectedParticipantId((prev) => prev ?? me?.user_id ?? participants?.[0]?.user_id ?? null);
+
+      const base = goalId === "mock-goal-10" ? 4 : goalId === "mock-goal-20" ? 9 : 12;
+      const counts: Record<string, number> = {};
+      for (const p of participants) {
+        counts[p.user_id] = p.user_id === user?.id ? base : Math.max(0, base - 2);
+      }
+      setGoalCountsByUser(counts);
+      return;
+    }
+
+    const { data: participants, error: pErr } = await supabase.rpc("get_goal_participants", {
+      _goal_id: goalId,
+    });
+    if (pErr) {
+      console.error("get_goal_participants error:", pErr);
+      if (team?.name === "Test" && isMissingBackendForGoals(pErr)) {
+        // If backend isn't ready but we somehow got here, show mock progress.
+        setPracticeGoals((prev) => (prev.length ? prev : makeMockGoals(teamId ?? "")));
+      }
+      setGoalParticipants([]);
+    } else {
+      setGoalParticipants(participants ?? []);
+      const me = participants?.find((p: any) => p.user_id === user?.id);
+      setSelectedParticipantId((prev) => prev ?? me?.user_id ?? (participants?.[0]?.user_id ?? null));
+    }
+
+    const { data: logs, error: lErr } = await supabase
+      .from("practice_goal_logs")
+      .select("user_id")
+      .eq("goal_id", goalId);
+
+    if (lErr) {
+      console.error("practice_goal_logs load error:", lErr);
+      setGoalCountsByUser({});
+      return;
+    }
+
+    const counts: Record<string, number> = {};
+    for (const row of logs ?? []) {
+      const uid = (row as any).user_id as string;
+      counts[uid] = (counts[uid] ?? 0) + 1;
+    }
+    setGoalCountsByUser(counts);
+  };
+
+  useEffect(() => {
+    if (!user || !selectedGoal?.id) return;
+    void loadGoalProgress(selectedGoal.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, selectedGoal?.id]);
+
+  const openGoalPopup = async (g: any) => {
+    setPopupGoal(g);
+    setPopupParticipants([]);
+    setPopupCountsByUser({});
+    setPopupSelectedParticipantId(null);
+    setPopupLoading(true);
+
+    try {
+      // Mock data 지원
+      if ((useMockDataFlag || g.id?.startsWith("mock-goal-")) && team?.name === "Test") {
+        const participants =
+          teamMembers.length > 0
+            ? teamMembers.map((m: any) => ({
+                user_id: m.user_id,
+                nickname: m.nickname,
+                avatar_url: m.avatar_url,
+                status: "active",
+              }))
+            : user
+              ? [{ user_id: user.id, nickname: "나", avatar_url: null, status: "active" }]
+              : [];
+        setPopupParticipants(participants);
+        const me = participants.find((p: any) => p.user_id === user?.id);
+        setPopupSelectedParticipantId(me?.user_id ?? participants[0]?.user_id ?? null);
+        const base = g.id === "mock-goal-10" ? 4 : g.id === "mock-goal-20" ? 9 : 12;
+        const counts: Record<string, number> = {};
+        for (const p of participants) counts[p.user_id] = p.user_id === user?.id ? base : Math.max(0, base - 2);
+        setPopupCountsByUser(counts);
+        setPopupLoading(false);
+        return;
+      }
+
+      const { data: participants } = await supabase.rpc("get_goal_participants", { _goal_id: g.id });
+      setPopupParticipants(participants ?? []);
+      const me = (participants ?? []).find((p: any) => p.user_id === user?.id);
+      setPopupSelectedParticipantId(me?.user_id ?? (participants ?? [])[0]?.user_id ?? null);
+
+      const { data: logs } = await supabase
+        .from("practice_goal_logs")
+        .select("user_id")
+        .eq("goal_id", g.id);
+      const counts: Record<string, number> = {};
+      for (const row of logs ?? []) {
+        const uid = (row as any).user_id as string;
+        counts[uid] = (counts[uid] ?? 0) + 1;
+      }
+      setPopupCountsByUser(counts);
+    } finally {
+      setPopupLoading(false);
     }
   };
 
@@ -366,31 +685,132 @@ const Team = () => {
   const handleLeaveTeam = async () => {
     if (!user || !teamId) return;
 
-    // If user is the leader, check if there are other members
-    if (isLeader && teamMembers.length > 1) {
-      toast.error("팀장은 다른 멤버가 있을 때 팀을 나갈 수 없습니다. 팀장을 위임하거나 다른 멤버를 먼저 내보내주세요.");
+    // 팀장은 탈퇴 불가 (팀 해체만 가능)
+    if (isLeader) {
+      toast.error("팀장은 탈퇴할 수 없습니다. 팀을 해체해 주세요.");
       setIsLeaveDialogOpen(false);
       return;
     }
 
-    const { error } = await supabase
-      .from("team_members")
-      .delete()
-      .eq("user_id", user.id)
-      .eq("team_id", teamId);
+    const { error } = await supabase.rpc("leave_team", { _team_id: teamId });
 
     if (error) {
       toast.error("팀 탈퇴에 실패했습니다");
       return;
     }
 
-    // If user was the only member (and leader), delete the team
-    if (isLeader && teamMembers.length === 1) {
-      await supabase.from("teams").delete().eq("id", teamId);
-    }
-
     toast.success("팀에서 탈퇴했습니다");
     navigate("/");
+  };
+
+  const handleDisbandTeam = async () => {
+    if (!user || !teamId || !isLeader) return;
+
+    const { error } = await supabase.from("teams").delete().eq("id", teamId);
+
+    if (error) {
+      console.error("Team disband error:", error);
+      toast.error("팀 해체에 실패했습니다");
+      return;
+    }
+
+    toast.success("팀을 해체했습니다");
+    navigate("/");
+  };
+
+  const handleKickMember = async (targetUserId: string) => {
+    if (!user || !teamId || !isLeader) return;
+    if (targetUserId === user.id) return;
+
+    const { error } = await supabase.rpc("kick_team_member", {
+      _team_id: teamId,
+      _user_id: targetUserId,
+    } as any);
+
+    if (error) {
+      toast.error("강퇴에 실패했습니다.");
+      return;
+    }
+
+    toast.success("멤버를 강퇴했습니다.");
+    loadTeamData();
+  };
+
+  const handleDeleteGoal = async () => {
+    if (!user || !teamId || !isLeader || !goalToDelete) return;
+
+    const { error } = await supabase
+      .from("practice_goals")
+      .delete()
+      .eq("id", goalToDelete.id)
+      .eq("team_id", teamId);
+
+    if (error) {
+      console.error("Delete practice goal error:", error);
+      toast.error("연습 목표 삭제에 실패했습니다.");
+      return;
+    }
+
+    toast.success("연습 목표를 삭제했습니다.");
+    setIsDeleteGoalDialogOpen(false);
+    setGoalToDelete(null);
+    loadTeamData();
+  };
+
+  const handleAddGoalLog = async () => {
+    if (!user || !selectedGoal?.id) return;
+    if (!selectedParticipantId || selectedParticipantId !== user.id) return;
+    if (!isWithinGoalDate(selectedGoal)) return;
+
+    const meStatus = goalParticipants.find((p) => p.user_id === user.id)?.status;
+    if (meStatus && meStatus !== "active") return;
+
+    if ((useMockDataFlag || selectedGoal.id?.startsWith("mock-goal-")) && team?.name === "Test") {
+      setShareEmphasis(true);
+      setTimeout(() => setShareEmphasis(false), 1200);
+      setGoalCountsByUser((prev) => ({
+        ...prev,
+        [user.id]: (prev[user.id] ?? 0) + 1,
+      }));
+      return;
+    }
+
+    const { error } = await supabase.rpc("add_goal_log", { _goal_id: selectedGoal.id });
+    if (error) {
+      toast.error("포도알 색칠에 실패했습니다.");
+      return;
+    }
+
+    setShareEmphasis(true);
+    setTimeout(() => setShareEmphasis(false), 1200);
+    await loadGoalProgress(selectedGoal.id);
+  };
+
+  const AVATAR_COLORS = ["#995CD6", "#E84A6F", "#E8913A", "#3A8FE8", "#4AB87E", "#F0B429", "#8B5CF6", "#EC4899"];
+  const getAvatarColor = (userId: string, index: number) => AVATAR_COLORS[index % AVATAR_COLORS.length];
+
+  const formatJoinDate = (dateStr: string | null) => {
+    if (!dateStr) return null;
+    const d = new Date(dateStr);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}.${m}.${day}`;
+  };
+
+  const formatRelativeVisit = (dateStr: string | null): string => {
+    if (!dateStr) return "-";
+    const now = new Date();
+    const d = new Date(dateStr);
+    const diffMs = now.getTime() - d.getTime();
+    const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
+    if (diffDays === 0) return "오늘";
+    if (diffDays === 1) return "어제";
+    if (diffDays < 7) return `${diffDays}일 전`;
+    const diffWeeks = Math.floor(diffDays / 7);
+    if (diffWeeks < 4) return `${diffWeeks}주 전`;
+    const diffMonths = Math.floor(diffDays / 30);
+    return `${diffMonths}달 전`;
   };
 
   const getSortedMembers = () => {
@@ -411,6 +831,7 @@ const Team = () => {
   const totalMembers = teamMembers.length;
   const totalMonthlyPractices = teamMembers.reduce((sum, m) => sum + m.monthlyCount, 0);
   const totalGoldenGrapes = teamMembers.reduce((sum, m) => sum + (m.golden_grapes || 0), 0);
+  const chipAccentColors = ["#E8913A", "#3A8FE8", "#6DB356", "#E85FA4", "#F0B429"];
 
   // 로그인 필요
   if (!loading && !user) {
@@ -478,138 +899,960 @@ const Team = () => {
       
       <main className="container mx-auto px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-8">
-          {/* Team Header */}
-          <div className="text-center space-y-4 relative">
-            {/* Share Button - Top Right */}
-            <Button
-              variant="outline"
-              size="sm"
-              className="absolute top-0 right-0"
-              onClick={handleCopyShareImage}
-            >
-              <Link2 className="w-4 h-4 mr-2" />
-              연습 현황 공유
-            </Button>
-
-            <div className="inline-flex items-center justify-center w-20 h-20 rounded-full gradient-grape shadow-grape">
-              <span className="text-4xl">🎸</span>
+          {/* Team Header — Figma 40:3799 */}
+          <div className="flex items-center" style={{ height: "64px" }}>
+            {/* Icon: 64×64, gradient-grape circle, 36px emoji */}
+            <div className="flex-shrink-0 w-[64px] h-[64px] rounded-full gradient-grape shadow-grape flex items-center justify-center">
+              <span style={{ fontSize: "36px", lineHeight: "40px" }}>🎸</span>
             </div>
-            <div>
-              <h1 className="text-2xl font-bold">{team.name}</h1>
-              <p className="text-muted-foreground">
-                {totalMembers}명의 멤버 • 오늘 {todayCheckCount}명 연습 완료
-              </p>
+
+            {/* Team name: 16px gap from icon, 24px bold */}
+            <div className="flex-1 min-w-0 ml-[16px]">
+              <h1
+                className="font-bold truncate"
+                style={{ fontSize: "24px", lineHeight: "32px", color: "#1a0d26" }}
+              >
+                {team.name}
+              </h1>
+            </div>
+
+            {/* Buttons: 16px gap from name, 초대 + 연습 추가 */}
+            <div className="flex items-center gap-[8px] ml-[16px] flex-shrink-0">
+              {/* 초대: 74×36, cornerRadius 14, ghost (no fill/border) */}
+              <button
+                type="button"
+                className="inline-flex items-center gap-[8px] rounded-[14px] px-[12px] text-[14px] font-medium text-[#1a0d26] hover:bg-black/5 transition-colors"
+                style={{ height: "36px" }}
+                onClick={handleCopyLink}
+              >
+                <Link2 className="w-4 h-4 flex-shrink-0" />
+                초대
+              </button>
+
+              {/* 연습 추가: 105×40, cornerRadius 14, #faf9fb fill, #e6e0eb border */}
+              {isLeader && (
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-[8px] rounded-[14px] px-[13px] text-[14px] font-medium text-[#1a0d26] hover:bg-muted/30 transition-colors"
+                  style={{
+                    height: "40px",
+                    backgroundColor: "#faf9fb",
+                    border: "1px solid #e6e0eb",
+                  }}
+                  onClick={() => setIsPracticeModalOpen(true)}
+                >
+                  <Plus className="w-4 h-4 flex-shrink-0" />
+                  연습 추가
+                </button>
+              )}
             </div>
           </div>
 
-          {/* Invite Card */}
-          <Card className="p-6 space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-                <UserPlus className="w-5 h-5 text-primary" />
-              </div>
-              <div className="flex-1">
-                <h3 className="font-semibold">팀원 초대하기</h3>
-                <p className="text-sm text-muted-foreground">링크를 공유해서 팀원을 초대하세요</p>
-              </div>
-            </div>
-            
-            <div className="flex gap-2">
-              <div className="flex-1 px-4 py-3 rounded-xl bg-muted text-sm truncate">
-                {`${window.location.origin}/invite/${team.invite_code}`}
-              </div>
-              <Button 
-                onClick={handleCopyLink}
-                className={copied ? "bg-green-500 hover:bg-green-600" : "gradient-grape"}
+          <Tabs
+            value={activeTab}
+            onValueChange={(v) => setActiveTab(v as any)}
+            className="w-full"
+          >
+            <TabsList className="w-full justify-center bg-transparent p-0 border-b rounded-none h-auto">
+              <TabsTrigger
+                value="progress"
+                className="rounded-none bg-transparent px-6 py-3 text-sm font-semibold data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary"
               >
-                {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-              </Button>
-            </div>
-          </Card>
+                진행 중
+              </TabsTrigger>
+              <TabsTrigger
+                value="goals"
+                className="rounded-none bg-transparent px-6 py-3 text-sm font-semibold data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary"
+              >
+                전체 연습
+              </TabsTrigger>
+              <TabsTrigger
+                value="members"
+                className="rounded-none bg-transparent px-6 py-3 text-sm font-semibold data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:text-primary data-[state=active]:border-b-2 data-[state=active]:border-primary"
+              >
+                멤버
+              </TabsTrigger>
+            </TabsList>
 
-          {/* Team Members */}
-          <section className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">팀원 목록</h2>
-              <div className="flex items-center gap-2">
-                <Select value={sortBy} onValueChange={(v: any) => setSortBy(v)}>
-                  <SelectTrigger className="w-[140px]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="progress">진행률 순</SelectItem>
-                    <SelectItem value="golden">황금 포도 순</SelectItem>
-                    <SelectItem value="name">이름 순</SelectItem>
-                  </SelectContent>
-                </Select>
-                {isLeader && (
-                  <Button variant="ghost" size="sm" onClick={() => setIsSettingsOpen(true)}>
-                    <Settings className="w-4 h-4 mr-2" />
-                    관리
-                  </Button>
-                )}
-              </div>
-            </div>
+            {/* 진행 중 */}
+            <TabsContent value="progress" className="mt-6">
+              {practiceGoals.length === 0 ? (
+                <Card className="p-8 text-center">
+                  <p className="text-sm text-muted-foreground">아직 등록된 연습 목표가 없습니다.</p>
+                  {isLeader && (
+                    <div className="mt-4">
+                      <Button className="gradient-grape" onClick={() => setIsPracticeModalOpen(true)}>
+                        <Plus className="w-4 h-4 mr-2" />
+                        연습 추가
+                      </Button>
+                    </div>
+                  )}
+                </Card>
+              ) : (
+                <div className="space-y-4">
+                  {/* swipe carousel */}
+                  <div className="overflow-hidden" ref={emblaRef}>
+                    <div className="flex">
+                      {practiceGoals.map((g) => {
+                        const count = goalCountsByUser[selectedParticipantId ?? ""] ?? 0;
+                        const start = g.start_date.replaceAll("-", ".");
+                        const end = g.end_date.replaceAll("-", ".");
+                        const goalStatus = getGoalStatus(g);
+                        const statusLabel = goalStatus === "active" ? "진행중" : goalStatus === "upcoming" ? "예정" : "종료";
+                        const statusStyle =
+                          goalStatus === "active"   ? { backgroundColor: "rgba(128,51,204,0.1)", color: "#8033cc" } :
+                          goalStatus === "upcoming" ? { backgroundColor: "rgba(232,145,58,0.1)",  color: "#e8913a" } :
+                                                      { backgroundColor: "#f2eef6",               color: "#9b8aaf" };
+                        return (
+                          <div key={g.id} className="flex-[0_0_100%] px-1">
+                            <Card className="p-6 rounded-3xl shadow-card">
+                              <div className="text-center">
+                                <div className="flex items-center justify-center gap-2">
+                                  <h3 className="font-semibold">{g.name}</h3>
+                                  <span
+                                    className="text-xs px-2 py-0.5 rounded-full"
+                                    style={statusStyle}
+                                  >
+                                    {statusLabel}
+                                  </span>
+                                </div>
+                                <div className="mt-2 flex items-center justify-center gap-2 text-sm text-muted-foreground">
+                                  <CalendarIcon className="w-4 h-4" />
+                                  <span>{start} ~ {end}</span>
+                                  <span>•</span>
+                                  <span className="inline-flex items-center gap-1">
+                                    <span className="w-2 h-2 rounded-full bg-primary" />
+                                    {g.grape_count}
+                                  </span>
+                                </div>
+                              </div>
 
-            <div className="space-y-3">
-              {getSortedMembers().map((member, index) => (
-                <div 
-                  key={member.id} 
-                  className="cursor-pointer transition-transform hover:scale-[1.01] active:scale-[0.99]"
-                  onClick={() => {
-                    setSelectedMember(member);
-                    setIsMemberModalOpen(true);
-                  }}
-                >
-                  <TeamMemberCard
-                    name={member.nickname}
-                    avatar={member.avatar_url}
-                    todayChecked={member.todayChecked}
-                    monthlyCount={member.monthlyCount ?? 0}
-                    goldenGrapes={member.golden_grapes ?? 0}
-                    currentGrapeCount={member.current_grape_count ?? 0}
-                    maxGrapes={team.max_grapes ?? 30}
-                    todayCount={member.todayCount ?? 0}
-                    rank={sortBy === "progress" ? index + 1 : undefined}
-                    isCurrentUser={member.isCurrentUser}
+                              {/* member chips */}
+                              <div className="mt-5 flex flex-wrap items-center justify-center md:justify-start gap-2 max-w-[608px] mx-auto">
+                                {goalParticipants.map((p, idx) => {
+                                  const pCount = goalCountsByUser[p.user_id] ?? 0;
+                                  const selected = p.user_id === selectedParticipantId;
+                                  const left = p.status !== "active";
+                                  const isMe = p.user_id === user?.id;
+                                  const accentColor = chipAccentColors[idx % chipAccentColors.length];
+                                  return (
+                                    <button
+                                      key={p.user_id}
+                                      type="button"
+                                      onClick={() => setSelectedParticipantId(p.user_id)}
+                                      className={[
+                                        "inline-flex h-[38px] items-center justify-center gap-1.5 rounded-full border px-[7px] pr-3 py-2 transition-colors whitespace-nowrap",
+                                        selected
+                                          ? "border-primary bg-[#F2EEF6] text-[#5B2D8E]"
+                                          : "border-[#EDE6F5] bg-white text-[#6B5A80] hover:bg-muted/50",
+                                      ].join(" ")}
+                                    >
+                                      {isMe && (
+                                        <span className="inline-flex h-[13px] w-[24px] shrink-0 items-center justify-center rounded-[4px] bg-[#E8DDF5] text-[9px] font-bold leading-[10.8px] text-[#995CD6]">
+                                          ME
+                                        </span>
+                                      )}
+                                      {!isMe && (
+                                        <span
+                                          className="inline-flex h-[24px] w-[24px] rounded-xl"
+                                          style={{ backgroundColor: accentColor }}
+                                        />
+                                      )}
+                                      <span className={selected ? "text-[13px] font-bold leading-[15.6px] text-[#5B2D8E]" : "text-[13px] font-medium leading-[15.6px] text-[#6B5A80]"}>
+                                        {p.nickname ?? "사용자"}
+                                      </span>
+                                      <span
+                                        className={
+                                          selected
+                                            ? "text-[9.8px] font-bold leading-[11.76px] text-[#995CD6]"
+                                            : "text-[9.8px] font-bold leading-[11.76px] text-[#B09CC4]"
+                                        }
+                                      >
+                                        {left ? "탈퇴" : `${pCount}/${g.grape_count}`}
+                                      </span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* grape area */}
+                              <div className="mt-6 flex justify-center">
+                                <GrapeBoard
+                                  variant="plain"
+                                  showProgressText={false}
+                                  showInstruction={false}
+                                  stickerSizePx={32}
+                                  gapPx={6}
+                                  totalSlots={g.grape_count}
+                                  filledCount={goalCountsByUser[selectedParticipantId ?? ""] ?? 0}
+                                  canClick={
+                                    !!user &&
+                                    selectedParticipantId === user.id &&
+                                    isWithinGoalDate(g) &&
+                                    (goalParticipants.find((p) => p.user_id === user.id)?.status ?? "active") === "active"
+                                  }
+                                  onGrapeClick={() => void handleAddGoalLog()}
+                                />
+                              </div>
+
+                              <div className="mt-4 text-center">
+                                <div className="text-[16px] font-bold text-primary">
+                                  {goalCountsByUser[selectedParticipantId ?? ""] ?? 0} /{g.grape_count}
+                                </div>
+                                <div className="mt-2 h-[3px] w-[120px] mx-auto rounded-full bg-[#EDE6F5] overflow-hidden">
+                                  <div
+                                    className="h-full bg-primary rounded-full"
+                                    style={{
+                                      width: `${Math.min(
+                                        100,
+                                        ((goalCountsByUser[selectedParticipantId ?? ""] ?? 0) / g.grape_count) * 100,
+                                      )}%`,
+                                    }}
+                                  />
+                                </div>
+                                <Button
+                                  variant="ghost"
+                                  className={shareEmphasis ? "mt-3 h-9 rounded-xl text-foreground ring-2 ring-primary/40" : "mt-3 h-9 text-foreground"}
+                                  onClick={handleCopyShareImage}
+                                >
+                                  <Copy className="w-4 h-4 mr-2" />
+                                  포도 자랑하기
+                                </Button>
+                              </div>
+                            </Card>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* pagination */}
+                  {practiceGoals.length > 1 && (
+                    <div className="flex items-center justify-center gap-3 pt-2">
+                      <button
+                        type="button"
+                        className="h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
+                        onClick={() => emblaApi?.scrollPrev()}
+                        aria-label="prev goal"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <div className="flex items-center gap-2">
+                        {practiceGoals.map((_, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            className={[
+                              "rounded-full transition-colors",
+                              idx === goalIndex ? "h-2 w-6 bg-primary" : "h-2 w-2 bg-[#C9A8F0]",
+                            ].join(" ")}
+                            onClick={() => emblaApi?.scrollTo(idx)}
+                            aria-label={`go to ${idx + 1}`}
+                          />
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        className="h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
+                        onClick={() => emblaApi?.scrollNext()}
+                        aria-label="next goal"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </TabsContent>
+
+            {/* 전체 연습 */}
+            <TabsContent value="goals" className="mt-[24px]">
+              {/* 정렬 필터 (우측 정렬) */}
+              <div className="flex justify-end mb-[16px]">
+                <div className="relative">
+                  <select
+                    value={goalsSortOrder}
+                    onChange={(e) => {
+                      setGoalsSortOrder(e.target.value as "newest" | "oldest");
+                      setGoalsPage(1);
+                    }}
+                    className="appearance-none pr-[36px] pl-[13px] font-light text-[#1a0d26] outline-none cursor-pointer"
+                    style={{
+                      width: "140px",
+                      height: "40px",
+                      backgroundColor: "#faf9fb",
+                      border: "1px solid #e6e0eb",
+                      borderRadius: "14px",
+                      fontSize: "14px",
+                      lineHeight: "20px",
+                    }}
+                  >
+                    <option value="newest">최근순</option>
+                    <option value="oldest">오래된순</option>
+                  </select>
+                  <ChevronRight
+                    className="pointer-events-none absolute right-[12px] top-1/2 -translate-y-1/2 rotate-90"
+                    style={{ width: "16px", height: "16px", color: "#736284" }}
                   />
                 </div>
-              ))}
-            </div>
-          </section>
+              </div>
 
-          {/* Team Stats */}
-          <Card className="p-6">
-            <h3 className="font-semibold mb-4">이번 달 팀 통계</h3>
-            <div className="grid grid-cols-3 gap-4 text-center">
-              <div>
-                <div className="text-2xl font-bold text-primary">{totalMonthlyPractices}</div>
-                <div className="text-xs text-muted-foreground">총 연습 횟수</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-golden">{totalGoldenGrapes}</div>
-                <div className="text-xs text-muted-foreground">총 황금포도</div>
-              </div>
-              <div>
-                <div className="text-2xl font-bold text-green-500">
-                  {totalMembers > 0 ? Math.round((todayCheckCount / totalMembers) * 100) : 0}%
+              {practiceGoals.length === 0 ? (
+                <div
+                  className="flex items-center justify-center rounded-[16px]"
+                  style={{ height: "80px", backgroundColor: "#ffffff" }}
+                >
+                  <p style={{ fontSize: "14px", color: "#9b8aaf" }}>아직 등록된 연습 목표가 없습니다.</p>
                 </div>
-                <div className="text-xs text-muted-foreground">오늘 출석률</div>
-              </div>
-            </div>
-          </Card>
+              ) : (
+                (() => {
+                  const sorted = [...practiceGoals].sort((a, b) => {
+                    const da = new Date(a.created_at).getTime();
+                    const db = new Date(b.created_at).getTime();
+                    return goalsSortOrder === "newest" ? db - da : da - db;
+                  });
+                  const totalPages = Math.ceil(sorted.length / GOALS_PER_PAGE);
+                  const paginated = sorted.slice(
+                    (goalsPage - 1) * GOALS_PER_PAGE,
+                    goalsPage * GOALS_PER_PAGE
+                  );
 
-          {/* Leave Team Button */}
-          <Button 
-            variant="outline" 
-            className="w-full text-destructive hover:text-destructive hover:bg-destructive/10"
-            onClick={() => setIsLeaveDialogOpen(true)}
-          >
-            <LogOut className="w-4 h-4 mr-2" />
-            팀 탈퇴하기
-          </Button>
+                  return (
+                    <>
+                      <div className="space-y-[8px]">
+                        {paginated.map((g) => {
+                          const gStatus = getGoalStatus(g);
+                          const gLabel =
+                            gStatus === "active"   ? "진행중" :
+                            gStatus === "upcoming" ? "예정"   : "종료";
+                          const gBadgeStyle =
+                            gStatus === "active"   ? { backgroundColor: "rgba(128,51,204,0.1)", color: "#8033cc" } :
+                            gStatus === "upcoming" ? { backgroundColor: "rgba(232,145,58,0.1)",  color: "#e8913a" } :
+                                                     { backgroundColor: "#faf9fb",               color: "#736284" };
+                          const startStr = g.start_date.replaceAll("-", ".");
+                          const endStr = g.end_date.replaceAll("-", ".");
+
+                          return (
+                            <div
+                              key={g.id}
+                              className="flex items-center cursor-pointer hover:bg-[#faf9fb] transition-colors"
+                              style={{
+                                height: "80px",
+                                backgroundColor: "#ffffff",
+                                borderRadius: "16px",
+                                boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+                                padding: "0 16px",
+                              }}
+                              onClick={() => void openGoalPopup(g)}
+                            >
+                              {/* 콘텐츠 (좌측) */}
+                              <div className="flex-1 min-w-0">
+                                {/* 이름 + 상태 뱃지 */}
+                                <div className="flex items-center gap-[8px]">
+                                  <span
+                                    className="font-bold truncate"
+                                    style={{
+                                      fontSize: "16px",
+                                      lineHeight: "24px",
+                                      color: gStatus === "active" ? "#1a0d26" : "#736284",
+                                    }}
+                                  >
+                                    {g.name}
+                                  </span>
+                                  <span
+                                    className="flex-shrink-0 flex items-center justify-center rounded-full"
+                                    style={{
+                                      height: "20px",
+                                      padding: "0 8px",
+                                      fontSize: "12px",
+                                      fontWeight: 350,
+                                      lineHeight: "16px",
+                                      ...gBadgeStyle,
+                                    }}
+                                  >
+                                    {gLabel}
+                                  </span>
+                                </div>
+
+                                {/* 날짜 + 포도알 수 */}
+                                <div className="flex items-center gap-[8px] mt-[4px]">
+                                  <div className="flex items-center gap-[4px]">
+                                    <CalendarDays
+                                      style={{ width: "16px", height: "16px", color: "#736284", flexShrink: 0 }}
+                                    />
+                                    <span
+                                      style={{ fontSize: "14px", fontWeight: 350, lineHeight: "20px", color: "#736284" }}
+                                    >
+                                      {startStr} ~ {endStr}
+                                    </span>
+                                  </div>
+                                  <span style={{ fontSize: "14px", fontWeight: 350, color: "#736284" }}>•</span>
+                                  <div className="flex items-center gap-[4px]">
+                                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ flexShrink: 0 }}>
+                                      <circle cx="8" cy="8" r="6.667" fill="#966fc5" />
+                                      <circle cx="8.8" cy="7.6" r="2.536" fill="#a77dda" />
+                                    </svg>
+                                    <span
+                                      style={{ fontSize: "14px", fontWeight: 350, lineHeight: "20px", color: "#736284" }}
+                                    >
+                                      {g.grape_count}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {/* 우측: 팀장 삭제 버튼 또는 Chevron */}
+                              {isLeader ? (
+                                <button
+                                  type="button"
+                                  className="flex-shrink-0 flex items-center justify-center rounded-[8px] ml-[8px] hover:bg-red-50 transition-colors"
+                                  style={{
+                                    width: "32px",
+                                    height: "32px",
+                                    color: "#ef4343",
+                                  }}
+                                  onClick={() => {
+                                    setGoalToDelete(g);
+                                    setIsDeleteGoalDialogOpen(true);
+                                  }}
+                                >
+                                  <Trash2 style={{ width: "16px", height: "16px" }} />
+                                </button>
+                              ) : (
+                                <ChevronRight
+                                  className="flex-shrink-0 ml-[8px]"
+                                  style={{ width: "16px", height: "16px", color: "#1a0d26" }}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* 페이지네이션 */}
+                      {totalPages > 1 && (
+                        <div className="flex items-center justify-center gap-[4px] mt-[16px]">
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{ width: "36px", height: "36px", backgroundColor: "#ffffff", border: "1px solid #ede6f5" }}
+                            onClick={() => setGoalsPage(1)}
+                            disabled={goalsPage === 1}
+                          >
+                            <ChevronLeft style={{ width: "14px", height: "14px", color: goalsPage === 1 ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{ width: "36px", height: "36px", backgroundColor: "#ffffff", border: "1px solid #ede6f5" }}
+                            onClick={() => setGoalsPage((p) => Math.max(1, p - 1))}
+                            disabled={goalsPage === 1}
+                          >
+                            <ChevronLeft style={{ width: "14px", height: "14px", color: goalsPage === 1 ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              className="flex items-center justify-center rounded-[18px] font-bold"
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                backgroundColor: p === goalsPage ? "#995cd6" : "#ffffff",
+                                border: `1px solid ${p === goalsPage ? "#995cd6" : "#ede6f5"}`,
+                                color: p === goalsPage ? "#ffffff" : "#6b5a80",
+                                fontSize: "13px",
+                              }}
+                              onClick={() => setGoalsPage(p)}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{ width: "36px", height: "36px", backgroundColor: "#ffffff", border: "1px solid #ede6f5" }}
+                            onClick={() => setGoalsPage((p) => Math.min(totalPages, p + 1))}
+                            disabled={goalsPage === totalPages}
+                          >
+                            <ChevronRight style={{ width: "14px", height: "14px", color: goalsPage === totalPages ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{ width: "36px", height: "36px", backgroundColor: "#ffffff", border: "1px solid #ede6f5" }}
+                            onClick={() => setGoalsPage(totalPages)}
+                            disabled={goalsPage === totalPages}
+                          >
+                            <ChevronRight style={{ width: "14px", height: "14px", color: goalsPage === totalPages ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()
+              )}
+            </TabsContent>
+
+            {/* 멤버 */}
+            <TabsContent value="members" className="mt-[24px]">
+              {/* 멤버 수 */}
+              <p
+                className="mb-[8px]"
+                style={{ fontSize: "12px", fontWeight: 900, color: "#995cd6", lineHeight: "14.4px" }}
+              >
+                {totalMembers} 멤버
+              </p>
+
+              {/* 멤버 리스트 섹션 */}
+              <div className="rounded-[8px]" style={{ backgroundColor: "#faf9fb" }}>
+                {(() => {
+                  const sorted = getSortedMembers();
+                  const selfFirst = [
+                    ...sorted.filter((m) => m.isCurrentUser),
+                    ...sorted.filter((m) => !m.isCurrentUser),
+                  ];
+                  const totalPages = Math.ceil(selfFirst.length / MEMBERS_PER_PAGE);
+                  const paginated = selfFirst.slice(
+                    (memberPage - 1) * MEMBERS_PER_PAGE,
+                    memberPage * MEMBERS_PER_PAGE
+                  );
+
+                  return (
+                    <>
+                      {paginated.map((member, idx) => {
+                        const globalIdx = selfFirst.indexOf(member);
+                        const avatarColor = member.isCurrentUser ? "#995CD6" : getAvatarColor(member.user_id, globalIdx);
+                        const memberIsLeader = team?.leader_id === member.user_id;
+                        const joinDateStr = formatJoinDate(member.joined_at);
+                        const visitStr = formatRelativeVisit(member.last_visited_at);
+                        const grapeCount = member.current_grape_count ?? 0;
+                        const firstChar = (member.nickname ?? "?").charAt(0);
+
+                        return (
+                          <div
+                            key={member.user_id ?? idx}
+                            className="flex items-center px-[20px]"
+                            style={{
+                              height: "66px",
+                              borderBottom: idx < paginated.length - 1 ? "1px solid #f2eef6" : "none",
+                            }}
+                          >
+                            {/* Avatar */}
+                            <div className="relative flex-shrink-0">
+                              <div
+                                className="flex items-center justify-center rounded-full"
+                                style={{
+                                  width: "40px",
+                                  height: "40px",
+                                  backgroundColor: avatarColor,
+                                }}
+                              >
+                                <span
+                                  className="font-bold text-white"
+                                  style={{ fontSize: "15px", lineHeight: "18px" }}
+                                >
+                                  {firstChar}
+                                </span>
+                              </div>
+                              {/* 팀장 별 배지 */}
+                              {memberIsLeader && (
+                                <div
+                                  className="absolute -bottom-1 -right-1 flex items-center justify-center rounded-[8px]"
+                                  style={{
+                                    width: "16px",
+                                    height: "16px",
+                                    backgroundColor: "#f5a623",
+                                    border: "2px solid #ffffff",
+                                  }}
+                                >
+                                  <span style={{ fontSize: "8px", lineHeight: 1 }}>⭐</span>
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Info */}
+                            <div className="flex-1 min-w-0 ml-[12px]">
+                              {/* 이름 행 */}
+                              <div className="flex items-center gap-[6px] flex-wrap">
+                                <span
+                                  className="font-bold"
+                                  style={{ fontSize: "14px", lineHeight: "16.8px", color: "#3d2060" }}
+                                >
+                                  {member.nickname}
+                                </span>
+                                {member.isCurrentUser && (
+                                  <span
+                                    className="inline-flex items-center justify-center rounded-[4px] font-bold"
+                                    style={{
+                                      width: "24px",
+                                      height: "13px",
+                                      backgroundColor: "#e8ddf5",
+                                      fontSize: "9px",
+                                      lineHeight: "10.8px",
+                                      color: "#995cd6",
+                                    }}
+                                  >
+                                    ME
+                                  </span>
+                                )}
+                                {memberIsLeader && (
+                                  <span
+                                    className="inline-flex items-center justify-center rounded-[10px] font-bold"
+                                    style={{
+                                      height: "15px",
+                                      padding: "0 6px",
+                                      backgroundColor: "#fff8ec",
+                                      border: "1px solid #f5d89a",
+                                      fontSize: "9px",
+                                      lineHeight: "10.8px",
+                                      color: "#f5a623",
+                                      letterSpacing: "0.3px",
+                                    }}
+                                  >
+                                    팀장
+                                  </span>
+                                )}
+                              </div>
+                              {/* 날짜 / 최근방문 행 */}
+                              <div className="flex items-center gap-[8px] mt-[4px]">
+                                {joinDateStr && (
+                                  <>
+                                    <div className="flex items-center gap-[4px]">
+                                      <CalendarDays
+                                        style={{ width: "12px", height: "12px", color: "#9b8aaf", flexShrink: 0 }}
+                                      />
+                                      <span
+                                        style={{ fontSize: "11px", fontWeight: 350, color: "#9b8aaf", lineHeight: "13.2px" }}
+                                      >
+                                        {joinDateStr}
+                                      </span>
+                                    </div>
+                                    <div style={{ width: "1px", height: "10px", backgroundColor: "#ede6f5", flexShrink: 0 }} />
+                                  </>
+                                )}
+                                <div className="flex items-center gap-[4px]">
+                                  <Clock
+                                    style={{ width: "12px", height: "12px", color: "#9b8aaf", flexShrink: 0 }}
+                                  />
+                                  <span
+                                    style={{ fontSize: "11px", fontWeight: 350, color: "#9b8aaf", lineHeight: "13.2px" }}
+                                  >
+                                    최근 방문 : {visitStr}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {/* 포도알 수 */}
+                            <div className="flex items-center gap-[4px] flex-shrink-0 ml-[8px]">
+                              <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                                <circle cx="8" cy="8" r="6.667" fill="#966fc5" />
+                                <circle cx="8.8" cy="7.6" r="2.536" fill="#a77dda" />
+                              </svg>
+                              <span
+                                className="font-bold"
+                                style={{ fontSize: "13px", lineHeight: "15.6px", color: "#995cd6" }}
+                              >
+                                {grapeCount}
+                              </span>
+                            </div>
+
+                            {/* 강퇴 버튼 (팀장이고 본인 아닌 경우) */}
+                            {isLeader && !member.isCurrentUser && (
+                              <button
+                                type="button"
+                                className="flex-shrink-0 flex items-center justify-center rounded-[8px] ml-[8px] hover:bg-red-50 transition-colors"
+                                style={{
+                                  width: "32px",
+                                  height: "32px",
+                                  backgroundColor: "#ffffff",
+                                  border: "1px solid #f0e0e0",
+                                }}
+                                onClick={() => handleKickMember(member.user_id)}
+                                title="강퇴"
+                              >
+                                <UserX style={{ width: "16px", height: "16px", color: "#ef4343" }} />
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })}
+
+                      {/* 페이지네이션 */}
+                      {totalPages > 1 && (
+                        <div className="flex items-center justify-center gap-[4px] py-[16px]">
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{
+                              width: "36px",
+                              height: "36px",
+                              backgroundColor: "#ffffff",
+                              border: "1px solid #ede6f5",
+                            }}
+                            onClick={() => setMemberPage(1)}
+                            disabled={memberPage === 1}
+                          >
+                            <ChevronLeft style={{ width: "14px", height: "14px", color: memberPage === 1 ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{
+                              width: "36px",
+                              height: "36px",
+                              backgroundColor: "#ffffff",
+                              border: "1px solid #ede6f5",
+                            }}
+                            onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
+                            disabled={memberPage === 1}
+                          >
+                            <ChevronLeft style={{ width: "14px", height: "14px", color: memberPage === 1 ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                            <button
+                              key={p}
+                              type="button"
+                              className="flex items-center justify-center rounded-[18px] font-bold"
+                              style={{
+                                width: "36px",
+                                height: "36px",
+                                backgroundColor: p === memberPage ? "#995cd6" : "#ffffff",
+                                border: `1px solid ${p === memberPage ? "#995cd6" : "#ede6f5"}`,
+                                color: p === memberPage ? "#ffffff" : "#6b5a80",
+                                fontSize: "13px",
+                                lineHeight: "15.6px",
+                              }}
+                              onClick={() => setMemberPage(p)}
+                            >
+                              {p}
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{
+                              width: "36px",
+                              height: "36px",
+                              backgroundColor: "#ffffff",
+                              border: "1px solid #ede6f5",
+                            }}
+                            onClick={() => setMemberPage((p) => Math.min(totalPages, p + 1))}
+                            disabled={memberPage === totalPages}
+                          >
+                            <ChevronRight style={{ width: "14px", height: "14px", color: memberPage === totalPages ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                          <button
+                            type="button"
+                            className="flex items-center justify-center rounded-[18px]"
+                            style={{
+                              width: "36px",
+                              height: "36px",
+                              backgroundColor: "#ffffff",
+                              border: "1px solid #ede6f5",
+                            }}
+                            onClick={() => setMemberPage(totalPages)}
+                            disabled={memberPage === totalPages}
+                          >
+                            <ChevronRight style={{ width: "14px", height: "14px", color: memberPage === totalPages ? "#ccc" : "#6b5a80" }} />
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
+
+              {/* 팀 해체 / 탈퇴 버튼 */}
+              <button
+                type="button"
+                className="mt-[16px] w-full flex items-center justify-center gap-[8px] rounded-[14px] font-medium"
+                style={{
+                  height: "40px",
+                  backgroundColor: "#faf9fb",
+                  border: "1px solid #e6e0eb",
+                  fontSize: "14px",
+                  lineHeight: "20px",
+                  color: "#ef4343",
+                }}
+                onClick={() => isLeader ? setIsDisbandDialogOpen(true) : setIsLeaveDialogOpen(true)}
+              >
+                <LogOut className="w-4 h-4" />
+                {isLeader ? "팀 해체하기" : "팀 탈퇴하기"}
+              </button>
+            </TabsContent>
+          </Tabs>
         </div>
       </main>
+
+      {/* 연습 현황 팝업 */}
+      <Dialog open={!!popupGoal} onOpenChange={(open) => { if (!open) setPopupGoal(null); }}>
+        <DialogContent className="max-w-[480px] p-0 overflow-hidden rounded-[20px]">
+          {popupGoal && (() => {
+            const popupStatus = getGoalStatus(popupGoal);
+            const popupLabel =
+              popupStatus === "active"   ? "진행중" :
+              popupStatus === "upcoming" ? "예정"   : "종료";
+            const popupBadgeStyle =
+              popupStatus === "active"   ? { backgroundColor: "rgba(128,51,204,0.1)", color: "#8033cc" } :
+              popupStatus === "upcoming" ? { backgroundColor: "rgba(232,145,58,0.1)",  color: "#e8913a" } :
+                                           { backgroundColor: "#f2eef6",               color: "#9b8aaf" };
+            const startStr = popupGoal.start_date.replaceAll("-", ".");
+            const endStr = popupGoal.end_date.replaceAll("-", ".");
+            const selectedP = popupParticipants.find((p) => p.user_id === popupSelectedParticipantId);
+            const filledCount = popupCountsByUser[popupSelectedParticipantId ?? ""] ?? 0;
+            const totalSlots = popupGoal.grape_count ?? 30;
+
+            return (
+              <div>
+                {/* 헤더 */}
+                <div className="px-[24px] pt-[24px] pb-[16px]" style={{ borderBottom: "1px solid #f2eef6" }}>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-[8px] flex-wrap">
+                        <h2
+                          className="font-bold truncate"
+                          style={{ fontSize: "18px", lineHeight: "26px", color: "#1a0d26" }}
+                        >
+                          {popupGoal.name}
+                        </h2>
+                        <span
+                          className="flex-shrink-0 flex items-center justify-center rounded-full"
+                          style={{
+                            height: "20px",
+                            padding: "0 8px",
+                            ...popupBadgeStyle,
+                            fontSize: "12px",
+                            fontWeight: 350,
+                          }}
+                        >
+                          {popupLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-[6px] mt-[4px]">
+                        <CalendarDays style={{ width: "14px", height: "14px", color: "#9b8aaf" }} />
+                        <span style={{ fontSize: "13px", fontWeight: 350, color: "#9b8aaf" }}>
+                          {startStr} ~ {endStr}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* 참여자 칩 */}
+                {popupLoading ? (
+                  <div className="flex items-center justify-center py-[32px]">
+                    <span style={{ fontSize: "14px", color: "#9b8aaf" }}>불러오는 중...</span>
+                  </div>
+                ) : (
+                  <div className="px-[24px] pt-[16px] pb-[24px]">
+                    {/* 참여자 선택 */}
+                    {popupParticipants.length > 0 && (
+                      <div className="flex items-center gap-[6px] flex-wrap mb-[16px]">
+                        {popupParticipants.map((p) => {
+                          const isSelected = p.user_id === popupSelectedParticipantId;
+                          const isMe = p.user_id === user?.id;
+                          const count = popupCountsByUser[p.user_id] ?? 0;
+                          return (
+                            <button
+                              key={p.user_id}
+                              type="button"
+                              onClick={() => setPopupSelectedParticipantId(p.user_id)}
+                              className="flex items-center gap-[5px] rounded-full transition-colors"
+                              style={{
+                                height: "28px",
+                                padding: "0 10px",
+                                backgroundColor: isSelected ? "#995cd6" : "#f2eef6",
+                                border: isSelected ? "1px solid #995cd6" : "1px solid #e8ddf5",
+                              }}
+                            >
+                              <span
+                                className="font-medium"
+                                style={{
+                                  fontSize: "13px",
+                                  lineHeight: 1,
+                                  color: isSelected ? "#ffffff" : "#3d2060",
+                                }}
+                              >
+                                {p.nickname}
+                              </span>
+                              {isMe && (
+                                <span
+                                  className="inline-flex items-center justify-center rounded-[4px] font-bold"
+                                  style={{
+                                    width: "22px",
+                                    height: "12px",
+                                    backgroundColor: isSelected ? "rgba(255,255,255,0.25)" : "#e8ddf5",
+                                    fontSize: "8px",
+                                    color: isSelected ? "#ffffff" : "#995cd6",
+                                  }}
+                                >
+                                  ME
+                                </span>
+                              )}
+                              <span
+                                style={{
+                                  fontSize: "10px",
+                                  lineHeight: 1,
+                                  color: isSelected ? "rgba(255,255,255,0.8)" : "#9b8aaf",
+                                }}
+                              >
+                                {count}/{totalSlots}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {/* 포도 보드 */}
+                    <div className="flex justify-center">
+                      <GrapeBoard
+                        variant="plain"
+                        showProgressText={false}
+                        showInstruction={false}
+                        stickerSizePx={32}
+                        gapPx={6}
+                        totalSlots={totalSlots}
+                        filledCount={filledCount}
+                        canClick={false}
+                      />
+                    </div>
+
+                    {/* 진행 수치 */}
+                    <div className="mt-[16px] text-center">
+                      <p
+                        className="font-bold"
+                        style={{ fontSize: "16px", color: "#995cd6" }}
+                      >
+                        {filledCount} / {totalSlots}
+                      </p>
+                      <div
+                        className="mt-[8px] mx-auto rounded-full overflow-hidden"
+                        style={{ height: "4px", width: "120px", backgroundColor: "#ede6f5" }}
+                      >
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${Math.min(100, (filledCount / totalSlots) * 100)}%`,
+                            backgroundColor: "#995cd6",
+                          }}
+                        />
+                      </div>
+                      {selectedP && (
+                        <p style={{ fontSize: "12px", color: "#9b8aaf", marginTop: "6px" }}>
+                          {selectedP.nickname}님의 진행 현황
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
 
       {/* Settings Modal */}
       <Dialog open={isSettingsOpen} onOpenChange={setIsSettingsOpen}>
@@ -662,6 +1905,8 @@ const Team = () => {
         onOpenChange={setIsMemberModalOpen}
         member={selectedMember}
         maxGrapes={team?.max_grapes || 30}
+        teamId={teamId}
+        isLeader={isLeader}
         onUpdate={loadTeamData}
       />
 
@@ -671,9 +1916,7 @@ const Team = () => {
           <AlertDialogHeader>
             <AlertDialogTitle>팀을 탈퇴하시겠습니까?</AlertDialogTitle>
             <AlertDialogDescription>
-              {isLeader && teamMembers.length === 1 
-                ? "마지막 멤버이므로 팀이 삭제됩니다."
-                : "팀에서 탈퇴하면 해당 팀의 활동 기록은 유지되지만, 더 이상 팀 정보를 볼 수 없습니다."}
+              팀에서 탈퇴하면 해당 팀의 활동 기록은 유지되지만, 더 이상 팀 정보를 볼 수 없습니다.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -683,6 +1926,58 @@ const Team = () => {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               탈퇴하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Disband Team Confirmation Dialog */}
+      <AlertDialog open={isDisbandDialogOpen} onOpenChange={setIsDisbandDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>팀을 해체하시겠습니까?</AlertDialogTitle>
+            <AlertDialogDescription>
+              팀을 해체하면 모든 팀원이 더 이상 팀 정보를 볼 수 없습니다. 이 작업은 되돌릴 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDisbandTeam}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              해체하기
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Create Practice Goal Modal */}
+      {teamId && (
+        <CreatePracticeGoalModal
+          open={isPracticeModalOpen}
+          onOpenChange={setIsPracticeModalOpen}
+          teamId={teamId}
+          onCreated={loadTeamData}
+        />
+      )}
+
+      {/* Delete Practice Goal Confirmation Dialog */}
+      <AlertDialog open={isDeleteGoalDialogOpen} onOpenChange={setIsDeleteGoalDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>연습 목표를 삭제하시겠습니까?</AlertDialogTitle>
+            <AlertDialogDescription>
+              이 작업은 되돌릴 수 없습니다.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>취소</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDeleteGoal}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              삭제하기
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

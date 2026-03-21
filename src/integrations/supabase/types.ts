@@ -14,6 +14,92 @@ export type Database = {
   }
   public: {
     Tables: {
+      practice_goal_logs: {
+        Row: {
+          checked_at: string
+          created_at: string
+          goal_id: string
+          id: string
+          team_id: string
+          user_id: string
+        }
+        Insert: {
+          checked_at?: string
+          created_at?: string
+          goal_id: string
+          id?: string
+          team_id: string
+          user_id: string
+        }
+        Update: {
+          checked_at?: string
+          created_at?: string
+          goal_id?: string
+          id?: string
+          team_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "practice_goal_logs_goal_id_fkey"
+            columns: ["goal_id"]
+            isOneToOne: false
+            referencedRelation: "practice_goals"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "practice_goal_logs_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      practice_goals: {
+        Row: {
+          created_at: string
+          created_by: string
+          description: string | null
+          end_date: string
+          grape_count: number
+          id: string
+          name: string
+          start_date: string
+          team_id: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          description?: string | null
+          end_date: string
+          grape_count: number
+          id?: string
+          name: string
+          start_date: string
+          team_id: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          description?: string | null
+          end_date?: string
+          grape_count?: number
+          id?: string
+          name?: string
+          start_date?: string
+          team_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "practice_goals_team_id_fkey"
+            columns: ["team_id"]
+            isOneToOne: false
+            referencedRelation: "teams"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       practice_logs: {
         Row: {
           checked_at: string
@@ -164,14 +250,26 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      add_goal_log: { Args: { _goal_id: string }; Returns: undefined }
       get_user_team_id: { Args: never; Returns: string }
       get_user_team_ids:
         | { Args: never; Returns: string[] }
         | { Args: { _user_id: string }; Returns: string[] }
+      get_goal_participants: {
+        Args: { _goal_id: string }
+        Returns: {
+          user_id: string
+          nickname: string
+          avatar_url: string
+          status: string
+        }[]
+      }
       is_team_member: {
         Args: { _team_id: string; _user_id: string }
         Returns: boolean
       }
+      kick_team_member: { Args: { _team_id: string; _user_id: string }; Returns: undefined }
+      leave_team: { Args: { _team_id: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
