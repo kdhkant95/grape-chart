@@ -145,6 +145,9 @@ const Team = () => {
   const [myPenaltyNoticeOpen, setMyPenaltyNoticeOpen] = useState(false);
   const [myPenaltyDaysLeft, setMyPenaltyDaysLeft] = useState(0);
 
+  // 참여자 칩 더보기
+  const [chipsExpanded, setChipsExpanded] = useState(false);
+
   // 밤티 포도 벌칙 부여 팝업
   const [penaltyGoalId, setPenaltyGoalId] = useState<string | null>(null);
   const [penaltyTarget, setPenaltyTarget] = useState<any>(null);
@@ -1147,52 +1150,86 @@ const Team = () => {
                               </div>
 
                               {/* member chips */}
-                              <div className="mt-5 flex flex-wrap items-center justify-center md:justify-start gap-2 max-w-[608px] mx-auto">
-                                {goalParticipants.map((p, idx) => {
-                                  const pCount = goalCountsByUser[p.user_id] ?? 0;
-                                  const selected = p.user_id === selectedParticipantId;
-                                  const left = p.status !== "active";
-                                  const isMe = p.user_id === user?.id;
-                                  const accentColor = chipAccentColors[idx % chipAccentColors.length];
-                                  return (
-                                    <button
-                                      key={p.user_id}
-                                      type="button"
-                                      onClick={() => setSelectedParticipantId(p.user_id)}
-                                      className={[
-                                        "inline-flex h-[38px] items-center justify-center gap-1.5 rounded-full border px-[7px] pr-3 py-2 transition-colors whitespace-nowrap",
-                                        selected
-                                          ? "border-primary bg-[#F2EEF6] text-[#5B2D8E]"
-                                          : "border-[#EDE6F5] bg-white text-[#6B5A80] hover:bg-muted/50",
-                                      ].join(" ")}
-                                    >
-                                      {isMe && (
-                                        <span className="inline-flex h-[13px] w-[24px] shrink-0 items-center justify-center rounded-[4px] bg-[#E8DDF5] text-[9px] font-bold leading-[10.8px] text-[#995CD6]">
-                                          ME
-                                        </span>
-                                      )}
-                                      {!isMe && (
-                                        <span
-                                          className="inline-flex h-[24px] w-[24px] rounded-xl"
-                                          style={{ backgroundColor: accentColor }}
-                                        />
-                                      )}
-                                      <span className={selected ? "text-[13px] font-bold leading-[15.6px] text-[#5B2D8E]" : "text-[13px] font-medium leading-[15.6px] text-[#6B5A80]"}>
-                                        {p.nickname ?? "사용자"}
-                                      </span>
-                                      <span
-                                        className={
-                                          selected
-                                            ? "text-[9.8px] font-bold leading-[11.76px] text-[#995CD6]"
-                                            : "text-[9.8px] font-bold leading-[11.76px] text-[#B09CC4]"
-                                        }
+                              {(() => {
+                                const MAX_VISIBLE = 6;
+                                const visibleParticipants = chipsExpanded
+                                  ? goalParticipants
+                                  : goalParticipants.slice(0, MAX_VISIBLE);
+                                const hiddenCount = goalParticipants.length - MAX_VISIBLE;
+
+                                return (
+                                  <div className="mt-5 flex flex-wrap items-center justify-center gap-2 max-w-[608px] mx-auto">
+                                    {visibleParticipants.map((p) => {
+                                      const pCount = goalCountsByUser[p.user_id] ?? 0;
+                                      const selected = p.user_id === selectedParticipantId;
+                                      const left = p.status !== "active";
+                                      // teamMembers에서 벌칙 + 아바타 타입 병합
+                                      const tm = teamMembers.find((m) => m.user_id === p.user_id);
+                                      const isPenalty = !!(tm?.is_penalty && getPenaltyDaysLeft(tm?.penalty_expires_at) > 0);
+
+                                      return (
+                                        <button
+                                          key={p.user_id}
+                                          type="button"
+                                          onClick={() => setSelectedParticipantId(p.user_id)}
+                                          className={[
+                                            "inline-flex h-[38px] items-center gap-1.5 rounded-full border px-[7px] pr-3 py-2 transition-colors",
+                                            selected
+                                              ? "border-primary bg-[#F2EEF6]"
+                                              : "border-[#EDE6F5] bg-white hover:bg-muted/50",
+                                          ].join(" ")}
+                                        >
+                                          {/* 아바타 (ME 도트 오버레이 포함) */}
+                                          <div className="relative shrink-0">
+                                            <UserAvatar
+                                              userId={p.user_id}
+                                              nickname={p.nickname ?? "?"}
+                                              avatarUrl={p.avatar_url ?? tm?.avatar_url}
+                                              avatarType={tm?.avatar_type ?? "initial"}
+                                              isPenalty={isPenalty}
+                                              penaltyExpiresAt={tm?.penalty_expires_at}
+                                              showPenaltyBadge={false}
+                                              size="xs"
+                                            />
+                                          </div>
+
+                                          {/* 닉네임 */}
+                                          <span
+                                            className={selected ? "text-[13px] font-bold leading-[15.6px] text-[#5B2D8E]" : "text-[13px] font-medium leading-[15.6px] text-[#6B5A80]"}
+                                            style={{ maxWidth: "80px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                                          >
+                                            {p.nickname ?? "사용자"}
+                                          </span>
+
+                                          {/* 진행 수 / 탈퇴 */}
+                                          <span
+                                            className={
+                                              selected
+                                                ? "text-[9.8px] font-bold leading-[11.76px] text-[#995CD6] shrink-0"
+                                                : "text-[9.8px] font-bold leading-[11.76px] text-[#B09CC4] shrink-0"
+                                            }
+                                          >
+                                            {left ? "탈퇴" : `${pCount}/${g.grape_count}`}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+
+                                    {/* +N 더보기 칩 */}
+                                    {!chipsExpanded && hiddenCount > 0 && (
+                                      <button
+                                        type="button"
+                                        onClick={() => setChipsExpanded(true)}
+                                        className="inline-flex h-[38px] items-center justify-center rounded-full border border-[#EDE6F5] bg-[#F5F0FC] px-3 transition-colors hover:bg-[#EDE6F5]"
                                       >
-                                        {left ? "탈퇴" : `${pCount}/${g.grape_count}`}
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                                        <span className="text-[13px] font-medium text-[#6B5A80]">
+                                          +{hiddenCount}
+                                        </span>
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })()}
 
                               {/* grape area */}
                               <div className="mt-6 flex items-center justify-center" style={{ minHeight: "330px" }}>
