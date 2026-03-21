@@ -964,7 +964,7 @@ const Team = () => {
   // 팀이 없을 때: 새 팀 만들기 / 팀 참가 권장 화면
   if (showNoTeamView) {
     return (
-      <div className="min-h-screen gradient-hero pb-24 md:pb-8">
+      <div className="min-h-screen gradient-hero pb-8">
         <Header />
         <main className="container mx-auto px-4 py-8">
           <div className="max-w-xl mx-auto">
@@ -1016,9 +1016,9 @@ const Team = () => {
   }
 
   return (
-    <div className="min-h-screen gradient-hero pb-24 md:pb-8">
+    <div className="min-h-screen gradient-hero pb-8">
       <Header />
-      
+
       <main className="container mx-auto px-4 py-8">
         <div className="max-w-2xl mx-auto space-y-8">
           {/* Team Header — Figma 40:3799 */}

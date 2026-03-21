@@ -219,7 +219,7 @@ const Index = () => {
   }
 
   return (
-    <div className="min-h-screen gradient-hero pb-24 md:pb-8">
+    <div className="min-h-screen gradient-hero pb-8">
       <Header />
 
       <main className="container mx-auto px-4 py-8">
