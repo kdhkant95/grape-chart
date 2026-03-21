@@ -2,10 +2,18 @@ import { createContext, useContext, useState, useEffect, ReactNode } from "react
 import { User, Session } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 
+export interface UserProfile {
+  nickname: string;
+  avatarUrl: string | null;
+  avatarType: "image" | "initial";
+}
+
 interface AuthContextType {
   user: User | null;
   session: Session | null;
   loading: boolean;
+  profile: UserProfile | null;
+  refreshProfile: () => Promise<void>;
   signUp: (email: string, password: string, nickname: string) => Promise<{ error: Error | null }>;
   signIn: (email: string, password: string) => Promise<{ error: Error | null }>;
   signOut: () => Promise<void>;
@@ -25,6 +33,26 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
   const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+
+  const fetchProfile = async (userId: string) => {
+    const { data } = await supabase
+      .from("profiles")
+      .select("nickname, avatar_url, avatar_type")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (data) {
+      setProfile({
+        nickname: data.nickname,
+        avatarUrl: data.avatar_url ?? null,
+        avatarType: (data.avatar_type as "image" | "initial") ?? "initial",
+      });
+    }
+  };
+
+  const refreshProfile = async () => {
+    if (user) await fetchProfile(user.id);
+  };
 
   const ensureProfile = async (currentUser: User) => {
     const { data: existingProfile, error: selectError } = await supabase
@@ -65,6 +93,10 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         setUser(session?.user ?? null);
         if (event === "SIGNED_IN" && session?.user) {
           void ensureProfile(session.user);
+          void fetchProfile(session.user.id);
+        }
+        if (event === "SIGNED_OUT") {
+          setProfile(null);
         }
         setLoading(false);
       }
@@ -76,6 +108,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setUser(session?.user ?? null);
       if (session?.user) {
         void ensureProfile(session.user);
+        void fetchProfile(session.user.id);
       }
       setLoading(false);
     }).catch((err) => {
@@ -123,7 +156,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   };
 
   return (
-    <AuthContext.Provider value={{ user, session, loading, signUp, signIn, signOut }}>
+    <AuthContext.Provider value={{ user, session, loading, profile, refreshProfile, signUp, signIn, signOut }}>
       {children}
     </AuthContext.Provider>
   );

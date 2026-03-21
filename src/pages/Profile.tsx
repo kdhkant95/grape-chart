@@ -5,7 +5,9 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import Badge, { getBadgeForGoldenGrapes, BadgeLevel } from "@/components/Badge";
 import GrapeSticker from "@/components/GrapeSticker";
-import { Settings, LogOut, Award, Calendar, Target } from "lucide-react";
+import UserAvatar from "@/components/UserAvatar";
+import ProfileEditSheet from "@/components/ProfileEditSheet";
+import { Pencil, LogOut, Award, Calendar, Target } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -19,10 +21,11 @@ const allBadges: { level: BadgeLevel; threshold: number }[] = [
 ];
 
 const Profile = () => {
-  const { user, loading, signOut } = useAuth();
+  const { user, loading, signOut, refreshProfile } = useAuth();
   const navigate = useNavigate();
   
   const [profile, setProfile] = useState<any>(null);
+  const [isEditOpen, setIsEditOpen] = useState(false);
   const [practiceHistory, setPracticeHistory] = useState<Date[]>([]);
   const [monthlyCount, setMonthlyCount] = useState(0);
   const [totalPractices, setTotalPractices] = useState(0);
@@ -158,29 +161,57 @@ const Profile = () => {
           {/* Profile Header */}
           <div className="text-center space-y-4">
             <div className="relative inline-block">
-              {profile.avatar_url ? (
-                <img 
-                  src={profile.avatar_url} 
-                  alt={profile.nickname}
-                  className="w-24 h-24 rounded-full object-cover shadow-grape"
-                />
-              ) : (
-                <div className="w-24 h-24 rounded-full gradient-grape flex items-center justify-center text-4xl text-primary-foreground shadow-grape">
-                  {profile.nickname.charAt(0)}
-                </div>
-              )}
+              <UserAvatar
+                userId={user!.id}
+                nickname={profile.nickname}
+                avatarUrl={profile.avatar_url}
+                avatarType={profile.avatar_type ?? "initial"}
+                size="xl"
+                className="shadow-grape"
+              />
               <div className="absolute -bottom-2 -right-2">
                 <Badge level={currentBadge} showLabel={false} size="md" />
               </div>
             </div>
             <div>
-              <h1 className="text-2xl font-bold">{profile.nickname}</h1>
+              <div className="flex items-center justify-center gap-2">
+                <h1 className="text-2xl font-bold">{profile.nickname}</h1>
+                <button
+                  type="button"
+                  onClick={() => setIsEditOpen(true)}
+                  className="text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label="프로필 수정"
+                >
+                  <Pencil className="w-4 h-4" />
+                </button>
+              </div>
               <p className="text-muted-foreground">{user?.email}</p>
               <p className="text-sm text-muted-foreground mt-1">
                 {new Date(profile.created_at).toLocaleDateString('ko-KR', { year: 'numeric', month: 'long' })}부터 함께
               </p>
             </div>
           </div>
+
+          {/* Profile Edit Sheet */}
+          {user && (
+            <ProfileEditSheet
+              open={isEditOpen}
+              onOpenChange={setIsEditOpen}
+              userId={user.id}
+              currentNickname={profile.nickname}
+              currentAvatarUrl={profile.avatar_url}
+              currentAvatarType={profile.avatar_type ?? "initial"}
+              onSaved={(updated) => {
+                setProfile((prev: any) => ({
+                  ...prev,
+                  nickname: updated.nickname,
+                  avatar_url: updated.avatarUrl,
+                  avatar_type: updated.avatarType,
+                }));
+                void refreshProfile();
+              }}
+            />
+          )}
 
           {/* Stats Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -289,9 +320,9 @@ const Profile = () => {
 
           {/* Settings */}
           <div className="flex flex-col gap-3">
-            <Button variant="outline" className="w-full justify-start h-12">
-              <Settings className="w-5 h-5 mr-3" />
-              설정
+            <Button variant="outline" className="w-full justify-start h-12" onClick={() => setIsEditOpen(true)}>
+              <Pencil className="w-5 h-5 mr-3" />
+              프로필 수정
             </Button>
             <Button 
               variant="outline" 

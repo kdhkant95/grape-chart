@@ -6,6 +6,7 @@ import MemberDetailModal from "@/components/MemberDetailModal";
 import CreateTeamModal from "@/components/CreateTeamModal";
 import CreatePracticeGoalModal from "@/components/CreatePracticeGoalModal";
 import GrapeBoard from "@/components/GrapeBoard";
+import UserAvatar from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -241,9 +242,9 @@ const Team = () => {
       }
 
       // Load team members using team_members table
-      const { data: memberships } = await supabase
+      const { data: memberships } = await (supabase as any)
         .from("team_members")
-        .select("user_id, joined_at, profiles(*)")
+        .select("user_id, joined_at, is_penalty, profiles(*)")
         .eq("team_id", teamId);
 
       if (memberships) {
@@ -282,6 +283,7 @@ const Team = () => {
               ...member,
               joined_at: (membership as any).joined_at ?? null,
               last_visited_at: lastLog?.checked_at ?? null,
+              is_penalty: (membership as any).is_penalty ?? false,
               monthlyCount: count || 0,
               todayChecked: (todayCount || 0) > 0,
               todayCount: todayCount || 0,
@@ -1505,21 +1507,14 @@ const Team = () => {
                           >
                             {/* Avatar */}
                             <div className="relative flex-shrink-0">
-                              <div
-                                className="flex items-center justify-center rounded-full"
-                                style={{
-                                  width: "40px",
-                                  height: "40px",
-                                  backgroundColor: avatarColor,
-                                }}
-                              >
-                                <span
-                                  className="font-bold text-white"
-                                  style={{ fontSize: "15px", lineHeight: "18px" }}
-                                >
-                                  {firstChar}
-                                </span>
-                              </div>
+                              <UserAvatar
+                                userId={member.user_id}
+                                nickname={member.nickname ?? "?"}
+                                avatarUrl={member.avatar_url}
+                                avatarType={member.avatar_type ?? "initial"}
+                                isPenalty={member.is_penalty ?? false}
+                                size="md"
+                              />
                               {/* 팀장 별 배지 */}
                               {memberIsLeader && (
                                 <div
