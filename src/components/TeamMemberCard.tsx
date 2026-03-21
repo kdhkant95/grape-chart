@@ -1,6 +1,7 @@
 import { cn } from "@/lib/utils";
 import Badge, { getBadgeForGoldenGrapes } from "./Badge";
 import GrapeSticker from "./GrapeSticker";
+import GrapeIcon from "./GrapeIcon";
 
 interface TeamMemberCardProps {
   name: string;
@@ -82,7 +83,7 @@ const TeamMemberCard = ({
             <span className="hidden sm:inline">이번 달 {monthlyCount}회</span>
             <span className="hidden sm:inline">•</span>
             <span className="flex items-center gap-1">
-              🍇 {currentGrapeCount}/{maxGrapes}
+              <GrapeIcon size={14} className="inline-block" /> {currentGrapeCount}/{maxGrapes}
               {todayCount > 0 && (
                 <span className="text-primary font-medium ml-1">(오늘 +{todayCount})</span>
               )}

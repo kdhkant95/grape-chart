@@ -18,6 +18,7 @@ import GrapeSticker from "@/components/GrapeSticker";
 import UserAvatar from "@/components/UserAvatar";
 import ProfileEditSheet from "@/components/ProfileEditSheet";
 import { Pencil, LogOut, Award, Calendar, Target, UserX } from "lucide-react";
+import GrapeIcon from "@/components/GrapeIcon";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -175,7 +176,7 @@ const Profile = () => {
     return (
       <div className="min-h-screen gradient-hero flex items-center justify-center">
         <div className="text-center">
-          <span className="text-6xl animate-bounce">🍇</span>
+          <GrapeIcon size={64} className="animate-bounce" />
           <p className="mt-4 text-muted-foreground">로딩 중...</p>
         </div>
       </div>
@@ -388,21 +389,6 @@ const Profile = () => {
               로그아웃
             </Button>
             
-            {/* Donation Link */}
-            <a
-              href="https://www.buymeacoffee.com/kdhkant95"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full"
-            >
-              <Button 
-                variant="ghost" 
-                className="w-full justify-start h-10 text-muted-foreground hover:text-foreground"
-              >
-                ☕ 개발자 후원하기
-              </Button>
-            </a>
-
             <Button
               variant="ghost"
               className="w-full justify-start h-10 text-muted-foreground/60 hover:text-destructive hover:bg-destructive/5 text-sm"

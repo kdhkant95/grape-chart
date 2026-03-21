@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Link2 } from "lucide-react";
 import { toast } from "sonner";
+import GrapeIcon from "@/components/GrapeIcon";
 
 interface GoldenGrapeModalProps {
   open: boolean;
@@ -49,10 +50,8 @@ const GoldenGrapeModal = ({
         <div className="py-8 flex flex-col items-center gap-4">
           {/* Golden grapes animation */}
           <div className="relative">
-            <div className={cn(
-              "text-8xl animate-golden-shimmer",
-            )}>
-              🍇
+            <div className={cn("animate-golden-shimmer")}>
+              <GrapeIcon size={96} />
             </div>
             <div className="absolute -top-2 -right-2 w-8 h-8 rounded-full gradient-golden flex items-center justify-center text-golden-dark font-bold text-sm animate-pulse">
               ✦

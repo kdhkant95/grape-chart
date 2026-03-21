@@ -6,6 +6,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import GrapeBoard from "@/components/GrapeBoard";
 import { supabase } from "@/integrations/supabase/client";
 import { Trophy } from "lucide-react";
+import GrapeIcon from "@/components/GrapeIcon";
 
 interface ProfileData {
   nickname: string;
@@ -87,7 +88,7 @@ const Share = () => {
     return (
       <div className="min-h-screen gradient-hero flex items-center justify-center">
         <div className="text-center">
-          <span className="text-6xl animate-bounce">🍇</span>
+          <GrapeIcon size={64} className="animate-bounce" />
           <p className="mt-4 text-muted-foreground">로딩 중...</p>
         </div>
       </div>
@@ -120,7 +121,7 @@ const Share = () => {
       {/* Header */}
       <header className="py-6 text-center">
         <Link to="/" className="inline-flex items-center gap-2">
-          <span className="text-3xl">🍇</span>
+          <GrapeIcon size={32} />
           <span className="font-bold text-xl text-gradient-grape">포도 스티커</span>
         </Link>
       </header>
@@ -165,7 +166,7 @@ const Share = () => {
           {/* Grape Board */}
           <Card className="p-6">
             <h2 className="text-lg font-semibold text-center mb-4">
-              🍇 포도 보드
+              <span className="inline-flex items-center gap-1.5"><GrapeIcon size={20} />포도 보드</span>
             </h2>
             <GrapeBoard
               totalSlots={maxGrapes}
@@ -200,7 +201,7 @@ const Share = () => {
               size="lg" 
               className="w-full h-14 text-lg font-bold gradient-grape shadow-grape hover:opacity-90"
             >
-              🍇 나도 연습 시작하기
+              <span className="inline-flex items-center gap-2"><GrapeIcon size={20} />나도 연습 시작하기</span>
             </Button>
           </Link>
 

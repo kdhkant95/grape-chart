@@ -7,6 +7,7 @@ import CreateTeamModal from "@/components/CreateTeamModal";
 import CreatePracticeGoalModal from "@/components/CreatePracticeGoalModal";
 import GrapeBoard from "@/components/GrapeBoard";
 import UserAvatar, { getPenaltyDaysLeft } from "@/components/UserAvatar";
+import GrapeIcon from "@/components/GrapeIcon";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -970,7 +971,7 @@ const Team = () => {
           <div className="max-w-xl mx-auto">
             <Card className="bg-card/50 border-dashed">
               <CardContent className="py-12 text-center space-y-4">
-                <div className="text-5xl">🍇</div>
+                <GrapeIcon size={52} />
                 <div>
                   <h3 className="font-semibold text-lg">아직 소속된 팀이 없습니다</h3>
                   <p className="text-muted-foreground text-sm mt-1">
@@ -1008,7 +1009,7 @@ const Team = () => {
     return (
       <div className="min-h-screen gradient-hero flex items-center justify-center">
         <div className="text-center">
-          <span className="text-6xl animate-bounce">🍇</span>
+          <GrapeIcon size={64} className="animate-bounce" />
           <p className="mt-4 text-muted-foreground">로딩 중...</p>
         </div>
       </div>
@@ -1755,7 +1756,7 @@ const Team = () => {
                                       onClick={() => handleTogglePenalty(member)}
                                       title={hasPenalty ? "벌칙 해제" : "밤티 포도 벌칙 부여"}
                                     >
-                                      <span style={{ fontSize: "14px", lineHeight: 1 }}>🍇</span>
+                                      <GrapeIcon size={14} />
                                     </button>
                                   );
                                 })()}
@@ -2200,7 +2201,7 @@ const Team = () => {
               className="w-24 h-24 rounded-full object-cover ring-4 ring-[#7B3F00]"
             />
             <div className="space-y-1">
-              <p className="text-lg font-bold text-[#7B3F00]">밤티 포도 벌칙 🍇</p>
+              <p className="text-lg font-bold text-[#7B3F00] flex items-center gap-1.5">밤티 포도 벌칙 <GrapeIcon size={18} /></p>
               <p className="text-sm text-muted-foreground">
                 이 팀에서 밤티 포도 벌칙을 받았어요.
               </p>
@@ -2261,7 +2262,7 @@ const Team = () => {
                   onClick={handleGrantPenalty}
                   disabled={penaltyGranting}
                 >
-                  {penaltyGranting ? "부여 중..." : "🍇 벌칙 부여"}
+                  {penaltyGranting ? "부여 중..." : <span className="flex items-center gap-1.5"><GrapeIcon size={15} />벌칙 부여</span>}
                 </Button>
               </div>
             </div>

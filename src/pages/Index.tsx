@@ -5,6 +5,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import Header from "@/components/Header";
 import CreateTeamModal from "@/components/CreateTeamModal";
 import { Plus, Users, ArrowRight, Crown } from "lucide-react";
+import GrapeIcon from "@/components/GrapeIcon";
 import { toast } from "sonner";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
@@ -207,7 +208,7 @@ const Index = () => {
     return (
       <div className="min-h-screen gradient-hero flex items-center justify-center">
         <div className="text-center">
-          <span className="text-6xl animate-bounce">🍇</span>
+          <GrapeIcon size={64} className="animate-bounce" />
           <p className="mt-4 text-muted-foreground">로딩 중...</p>
         </div>
       </div>
@@ -253,13 +254,13 @@ const Index = () => {
 
             {loadingTeams ? (
               <div className="text-center py-8">
-                <span className="text-4xl animate-bounce">🍇</span>
+                <GrapeIcon size={40} className="animate-bounce" />
                 <p className="mt-2 text-muted-foreground">팀 정보 로딩 중...</p>
               </div>
             ) : teams.length === 0 ? (
               <Card className="bg-card/50 border-dashed">
                 <CardContent className="py-12 text-center space-y-4">
-                  <div className="text-5xl">🍇</div>
+                  <GrapeIcon size={52} />
                   <div>
                     <h3 className="font-semibold text-lg">
                       아직 소속된 팀이 없습니다
@@ -289,8 +290,8 @@ const Index = () => {
                     <Card className="bg-card hover:bg-accent/50 transition-colors cursor-pointer">
                       <CardContent className="p-4 flex items-center justify-between">
                         <div className="flex items-center gap-4">
-                          <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center">
-                            <span className="text-2xl">🍇</span>
+                          <div className="w-12 h-12 rounded-full gradient-grape shadow-grape flex items-center justify-center flex-shrink-0">
+                            <span style={{ fontSize: "22px", lineHeight: 1 }}>🎸</span>
                           </div>
                           <div>
                             <div className="flex items-center gap-2">

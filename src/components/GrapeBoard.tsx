@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import GrapeSticker from "./GrapeSticker";
 import { cn } from "@/lib/utils";
 import grapeHeadImg from "@/assets/grape/grape-head@2x.png";
+import GrapeIcon from "./GrapeIcon";
 
 interface GrapeBoardProps {
   totalSlots?: number;
@@ -120,7 +121,7 @@ const GrapeBoard = ({
       {/* Golden Grapes Counter */}
       {goldenGrapes > 0 && (
         <div className="flex items-center gap-2 px-4 py-2 rounded-full bg-golden/10 border border-golden/30">
-          <span className="text-2xl">🍇</span>
+          <GrapeIcon size={22} />
           <span className="font-bold text-golden-dark">황금 포도 {goldenGrapes}개</span>
         </div>
       )}
@@ -203,7 +204,7 @@ const GrapeBoard = ({
       {/* Click instruction */}
       {showInstruction && canClick && !showGoldenAnimation && (
         <p className="text-sm text-muted-foreground animate-pulse">
-          연습을 완료했다면 다음 포도알을 클릭하세요! 🍇
+          연습을 완료했다면 다음 포도알을 클릭하세요! <GrapeIcon size={14} className="inline-block align-middle" />
         </p>
       )}
     </div>

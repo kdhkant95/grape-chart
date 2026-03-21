@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
+import GrapeIcon from "@/components/GrapeIcon";
 import { toast } from "sonner";
 import { z } from "zod";
 
@@ -100,7 +101,7 @@ const Auth = () => {
     <div className="min-h-screen gradient-hero flex items-center justify-center p-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <span className="text-6xl">🍇</span>
+          <GrapeIcon size={64} className="animate-none" />
           <h1 className="text-3xl font-bold mt-4 text-gradient-grape">포도알 스티커</h1>
           <p className="text-muted-foreground mt-2">밴드 연습을 재미있게!</p>
         </div>
