@@ -17,6 +17,7 @@ interface Team {
   invite_code: string;
   leader_id: string;
   memberCount?: number;
+  activeGoalCount?: number;
 }
 
 interface Profile {
@@ -97,18 +98,28 @@ const Index = () => {
       .eq("user_id", user.id);
 
     if (teamMemberships && teamMemberships.length > 0) {
-      // Get member counts for each team
+      // Get member counts + active goal counts for each team
+      const today = new Date().toISOString().split("T")[0];
       const teamsWithCounts = await Promise.all(
         teamMemberships.map(async (membership) => {
           const team = membership.teams as Team;
-          const { count } = await supabase
-            .from("team_members")
-            .select("*", { count: "exact", head: true })
-            .eq("team_id", team.id);
+          const [{ count: memberCount }, { count: activeGoalCount }] = await Promise.all([
+            supabase
+              .from("team_members")
+              .select("*", { count: "exact", head: true })
+              .eq("team_id", team.id),
+            supabase
+              .from("practice_goals")
+              .select("*", { count: "exact", head: true })
+              .eq("team_id", team.id)
+              .lte("start_date", today)
+              .gte("end_date", today),
+          ]);
 
           return {
             ...team,
-            memberCount: count || 0,
+            memberCount: memberCount || 0,
+            activeGoalCount: activeGoalCount || 0,
           };
         }),
       );
@@ -234,13 +245,23 @@ const Index = () => {
               </span>
               !
             </h1>
-            <p className="text-muted-foreground">
-              {new Date().toLocaleDateString("ko-KR", {
-                year: "numeric",
-                month: "long",
-                day: "numeric",
-                weekday: "long",
-              })}
+            <p className="text-muted-foreground text-sm">
+              {(() => {
+                const quotes = [
+                  "오늘도 한 알씩, 포도송이를 완성해봐요 🎵",
+                  "꾸준한 연습이 실력을 만들어요 💪",
+                  "작은 연습이 쌓여 큰 무대가 돼요 🎸",
+                  "오늘의 연습이 내일의 자신감이에요 ✨",
+                  "함께 연습하면 더 멀리 갈 수 있어요 🤝",
+                  "포도알 하나하나가 당신의 노력이에요 🍇",
+                  "오늘도 최선을 다해봐요, 응원해요! 🌟",
+                  "연습은 배신하지 않아요 🎶",
+                  "지금 이 순간도 실력이 늘고 있어요 📈",
+                  "팀원들과 함께라면 무엇이든 가능해요 🎼",
+                ];
+                const idx = new Date().getDate() % quotes.length;
+                return quotes[idx];
+              })()}
             </p>
           </div>
 
@@ -284,7 +305,7 @@ const Index = () => {
                 </CardContent>
               </Card>
             ) : (
-              <div className="space-y-3">
+              <div className="flex flex-col" style={{ gap: "8px" }}>
                 {teams.map((team) => (
                   <Link key={team.id} to={`/team?id=${team.id}`}>
                     <Card className="bg-card hover:bg-accent/50 transition-colors cursor-pointer">
@@ -301,8 +322,12 @@ const Index = () => {
                               )}
                             </div>
                             <p className="text-sm text-muted-foreground">
-                              {team.memberCount}명의 멤버 · 포도알{" "}
-                              {team.max_grapes}개
+                              {team.memberCount}명의 멤버
+                              {(team.activeGoalCount ?? 0) > 0 && (
+                                <span className="ml-2 font-medium" style={{ color: "#C698F5" }}>
+                                  · {team.activeGoalCount}개 진행중
+                                </span>
+                              )}
                             </p>
                           </div>
                         </div>
