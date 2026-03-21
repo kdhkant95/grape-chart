@@ -3,11 +3,21 @@ import { useNavigate } from "react-router-dom";
 import Header from "@/components/Header";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import Badge, { getBadgeForGoldenGrapes, BadgeLevel } from "@/components/Badge";
 import GrapeSticker from "@/components/GrapeSticker";
 import UserAvatar from "@/components/UserAvatar";
 import ProfileEditSheet from "@/components/ProfileEditSheet";
-import { Pencil, LogOut, Award, Calendar, Target } from "lucide-react";
+import { Pencil, LogOut, Award, Calendar, Target, UserX } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -26,6 +36,9 @@ const Profile = () => {
   
   const [profile, setProfile] = useState<any>(null);
   const [isEditOpen, setIsEditOpen] = useState(false);
+  const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
+  const [isDeleting, setIsDeleting] = useState(false);
+  const [leaderBlockedTeam, setLeaderBlockedTeam] = useState<string | null>(null);
   const [practiceHistory, setPracticeHistory] = useState<Date[]>([]);
   const [monthlyCount, setMonthlyCount] = useState(0);
   const [totalPractices, setTotalPractices] = useState(0);
@@ -114,6 +127,48 @@ const Profile = () => {
     await signOut();
     toast.success("로그아웃되었습니다");
     navigate("/");
+  };
+
+  const handleDeleteAccount = async () => {
+    if (!user) return;
+    setIsDeleting(true);
+    setLeaderBlockedTeam(null);
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      const accessToken = session?.access_token;
+      if (!accessToken) throw new Error("세션이 만료되었습니다. 다시 로그인해 주세요.");
+
+      const supabaseUrl = import.meta.env.VITE_SUPABASE_URL as string;
+      const res = await fetch(`${supabaseUrl}/functions/v1/delete-account`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          "Content-Type": "application/json",
+        },
+      });
+
+      const body = await res.json();
+
+      if (!res.ok) {
+        if (body.error === "leader_with_members") {
+          setLeaderBlockedTeam(body.teamName || "팀");
+          setIsDeleteDialogOpen(false);
+          return;
+        }
+        throw new Error(body.details ?? body.error ?? "탈퇴 처리 중 오류가 발생했습니다.");
+      }
+
+      toast.success("회원 탈퇴가 완료되었습니다.");
+      await signOut();
+      navigate("/");
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "탈퇴 처리 중 오류가 발생했습니다.";
+      toast.error(message);
+    } finally {
+      setIsDeleting(false);
+      setIsDeleteDialogOpen(false);
+    }
   };
 
   if (loading || !profile) {
@@ -347,9 +402,82 @@ const Profile = () => {
                 ☕ 개발자 후원하기
               </Button>
             </a>
+
+            <Button
+              variant="ghost"
+              className="w-full justify-start h-10 text-muted-foreground/60 hover:text-destructive hover:bg-destructive/5 text-sm"
+              onClick={() => {
+                setLeaderBlockedTeam(null);
+                setIsDeleteDialogOpen(true);
+              }}
+            >
+              <UserX className="w-4 h-4 mr-3" />
+              회원 탈퇴
+            </Button>
           </div>
         </div>
       </main>
+
+      {/* 회원 탈퇴 최종 확인 다이얼로그 */}
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>정말로 탈퇴하시겠습니까?</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                <p>탈퇴 시 다음 데이터가 <strong className="text-foreground">즉시, 완전히 삭제</strong>됩니다.</p>
+                <ul className="list-disc list-inside space-y-1 pl-1">
+                  <li>계정 및 이메일 정보</li>
+                  <li>프로필 (닉네임, 아바타)</li>
+                  <li>모든 연습 기록 및 포도알 기록</li>
+                  <li>팀원으로 속한 모든 팀 탈퇴 처리</li>
+                  <li>본인이 팀장인 팀 (팀원 없는 경우 팀 해체)</li>
+                </ul>
+                <p className="text-destructive font-medium pt-1">이 작업은 되돌릴 수 없습니다.</p>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={isDeleting}>취소</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDeleteAccount();
+              }}
+              disabled={isDeleting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {isDeleting ? "탈퇴 처리 중..." : "탈퇴하기"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* 팀장 차단 안내 다이얼로그 */}
+      <AlertDialog open={!!leaderBlockedTeam} onOpenChange={(open) => { if (!open) setLeaderBlockedTeam(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>팀 해체 또는 리더 양도가 필요합니다</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div className="space-y-2 text-sm text-muted-foreground">
+                <p>
+                  <strong className="text-foreground">"{leaderBlockedTeam}"</strong> 팀에 아직 팀원이 남아있어 탈퇴할 수 없습니다.
+                </p>
+                <p>탈퇴하려면 먼저 아래 중 하나를 진행해 주세요.</p>
+                <ul className="list-disc list-inside space-y-1 pl-1">
+                  <li>팀원을 모두 강퇴한 후 팀을 해체하기</li>
+                  <li>팀장을 다른 팀원에게 양도하기 <span className="text-xs">(기능 준비 중)</span></li>
+                </ul>
+              </div>
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogAction onClick={() => setLeaderBlockedTeam(null)}>
+              확인
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
