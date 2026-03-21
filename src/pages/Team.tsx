@@ -113,6 +113,12 @@ const Team = () => {
   const [goalParticipants, setGoalParticipants] = useState<any[]>([]);
   const [selectedParticipantId, setSelectedParticipantId] = useState<string | null>(null);
   const [goalCountsByUser, setGoalCountsByUser] = useState<Record<string, number>>({});
+  // 목표별 진행 데이터 캐시 (카드 전환 시 flash 방지)
+  const [goalProgressCache, setGoalProgressCache] = useState<Record<string, {
+    participants: any[];
+    countsByUser: Record<string, number>;
+    participantId: string | null;
+  }>>({});
   const [shareEmphasis, setShareEmphasis] = useState(false);
   const [isLeader, setIsLeader] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -335,7 +341,18 @@ const Team = () => {
       const g = practiceGoals[idx];
       if (g?.id && g.id !== selectedGoalId) {
         setSelectedGoalId(g.id);
-        setSelectedParticipantId(null);
+        // 캐시가 있으면 즉시 복원 → flash 없음, 없으면 null 유지 후 fetch가 설정
+        setGoalProgressCache((cache) => {
+          const cached = cache[g.id];
+          if (cached) {
+            setGoalParticipants(cached.participants);
+            setGoalCountsByUser(cached.countsByUser);
+            setSelectedParticipantId(cached.participantId);
+          } else {
+            setSelectedParticipantId(null);
+          }
+          return cache;
+        });
       }
     };
     emblaApi.on("select", onSelect);
@@ -359,6 +376,13 @@ const Team = () => {
   }, [selectedGoal?.id]);
 
   /** 목표의 진행 상태를 반환하는 단일 진실 소스 */
+  /** 포도 개수에 따라 스티커 크기/간격 결정 (적은 포도일수록 크게 표시) */
+  const getGrapeStickerSize = (grapeCount: number): { stickerSizePx: number; gapPx: number } => {
+    if (grapeCount <= 10) return { stickerSizePx: 56, gapPx: 10 };
+    if (grapeCount <= 20) return { stickerSizePx: 36, gapPx: 7 };
+    return { stickerSizePx: 32, gapPx: 6 };
+  };
+
   const getGoalStatus = (g: any): "upcoming" | "active" | "ended" => {
     const todayStr = new Date().toISOString().slice(0, 10);
     if (todayStr < g.start_date) return "upcoming";
@@ -384,16 +408,21 @@ const Team = () => {
             ? [{ user_id: user.id, nickname: "나", avatar_url: null, status: "active" }]
             : [];
 
-      setGoalParticipants(participants);
       const me = participants.find((p: any) => p.user_id === user?.id);
-      setSelectedParticipantId((prev) => prev ?? me?.user_id ?? participants?.[0]?.user_id ?? null);
-
+      const participantId = me?.user_id ?? participants?.[0]?.user_id ?? null;
       const base = goalId === "mock-goal-10" ? 4 : goalId === "mock-goal-20" ? 9 : 12;
       const counts: Record<string, number> = {};
       for (const p of participants) {
         counts[p.user_id] = p.user_id === user?.id ? base : Math.max(0, base - 2);
       }
+
+      setGoalParticipants(participants);
+      setSelectedParticipantId((prev) => prev ?? participantId);
       setGoalCountsByUser(counts);
+      setGoalProgressCache((prev) => ({
+        ...prev,
+        [goalId]: { participants, countsByUser: counts, participantId },
+      }));
       return;
     }
 
@@ -403,7 +432,6 @@ const Team = () => {
     if (pErr) {
       console.error("get_goal_participants error:", pErr);
       if (team?.name === "Test" && isMissingBackendForGoals(pErr)) {
-        // If backend isn't ready but we somehow got here, show mock progress.
         setPracticeGoals((prev) => (prev.length ? prev : makeMockGoals(teamId ?? "")));
       }
       setGoalParticipants([]);
@@ -430,6 +458,15 @@ const Team = () => {
       counts[uid] = (counts[uid] ?? 0) + 1;
     }
     setGoalCountsByUser(counts);
+
+    // fetch 완료 후 캐시 저장
+    const resolvedParticipants = participants ?? [];
+    const me = resolvedParticipants.find((p: any) => p.user_id === user?.id);
+    const participantId = me?.user_id ?? resolvedParticipants[0]?.user_id ?? null;
+    setGoalProgressCache((prev) => ({
+      ...prev,
+      [goalId]: { participants: resolvedParticipants, countsByUser: counts, participantId },
+    }));
   };
 
   useEffect(() => {
@@ -1076,13 +1113,13 @@ const Team = () => {
                               </div>
 
                               {/* grape area */}
-                              <div className="mt-6 flex justify-center">
+                              <div className="mt-6 flex items-center justify-center" style={{ minHeight: "330px" }}>
                                 <GrapeBoard
                                   variant="plain"
                                   showProgressText={false}
                                   showInstruction={false}
-                                  stickerSizePx={32}
-                                  gapPx={6}
+                                  stickerSizePx={getGrapeStickerSize(g.grape_count).stickerSizePx}
+                                  gapPx={getGrapeStickerSize(g.grape_count).gapPx}
                                   totalSlots={g.grape_count}
                                   filledCount={goalCountsByUser[selectedParticipantId ?? ""] ?? 0}
                                   canClick={
@@ -1126,34 +1163,62 @@ const Team = () => {
                     </div>
                   </div>
 
-                  {/* pagination */}
+                  {/* pagination — labeled tabs */}
                   {practiceGoals.length > 1 && (
-                    <div className="flex items-center justify-center gap-3 pt-2">
+                    <div className="flex items-center justify-center gap-2 pt-2">
                       <button
                         type="button"
-                        className="h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
+                        className="shrink-0 h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
                         onClick={() => emblaApi?.scrollPrev()}
                         aria-label="prev goal"
                       >
                         <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
-                      <div className="flex items-center gap-2">
-                        {practiceGoals.map((_, idx) => (
-                          <button
-                            key={idx}
-                            type="button"
-                            className={[
-                              "rounded-full transition-colors",
-                              idx === goalIndex ? "h-2 w-6 bg-primary" : "h-2 w-2 bg-[#C9A8F0]",
-                            ].join(" ")}
-                            onClick={() => emblaApi?.scrollTo(idx)}
-                            aria-label={`go to ${idx + 1}`}
-                          />
-                        ))}
+                      <div
+                        className="flex items-center gap-1.5 overflow-x-auto"
+                        style={{ scrollbarWidth: "none", msOverflowStyle: "none" }}
+                      >
+                        {practiceGoals.map((g, idx) => {
+                          const isActive = idx === goalIndex;
+                          const MAX_LABEL_LEN = 10;
+                          const titleLabel = g.name.length > MAX_LABEL_LEN
+                            ? g.name.slice(0, MAX_LABEL_LEN) + "…"
+                            : g.name;
+                          return (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => emblaApi?.scrollTo(idx)}
+                              aria-label={g.name}
+                              className="shrink-0 flex items-center justify-center rounded-[20px] transition-colors"
+                              style={{
+                                maxWidth: "120px",
+                                height: "36px",
+                                padding: "0 14px",
+                                background: isActive ? "#8033CC" : "#FFFFFF",
+                                border: `1px solid ${isActive ? "#8033CC" : "#EDE6F5"}`,
+                              }}
+                            >
+                              <span
+                                style={{
+                                  fontSize: "13px",
+                                  fontWeight: isActive ? 700 : 500,
+                                  lineHeight: "1",
+                                  color: isActive ? "#FFFFFF" : "#9B8AAF",
+                                  overflow: "hidden",
+                                  textOverflow: "ellipsis",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                {titleLabel}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                       <button
                         type="button"
-                        className="h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
+                        className="shrink-0 h-7 w-7 rounded-full border border-[#EDE6F5] bg-white text-muted-foreground flex items-center justify-center"
                         onClick={() => emblaApi?.scrollNext()}
                         aria-label="next goal"
                       >
