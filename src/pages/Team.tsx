@@ -6,7 +6,7 @@ import MemberDetailModal from "@/components/MemberDetailModal";
 import CreateTeamModal from "@/components/CreateTeamModal";
 import CreatePracticeGoalModal from "@/components/CreatePracticeGoalModal";
 import GrapeBoard from "@/components/GrapeBoard";
-import UserAvatar from "@/components/UserAvatar";
+import UserAvatar, { getPenaltyDaysLeft } from "@/components/UserAvatar";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -141,6 +141,16 @@ const Team = () => {
   const [goalsSortOrder, setGoalsSortOrder] = useState<"newest" | "oldest">("newest");
   const GOALS_PER_PAGE = 8;
 
+  // 밤티 포도 벌칙 알림 팝업 (벌칙 받은 본인에게 표시)
+  const [myPenaltyNoticeOpen, setMyPenaltyNoticeOpen] = useState(false);
+  const [myPenaltyDaysLeft, setMyPenaltyDaysLeft] = useState(0);
+
+  // 밤티 포도 벌칙 부여 팝업
+  const [penaltyGoalId, setPenaltyGoalId] = useState<string | null>(null);
+  const [penaltyTarget, setPenaltyTarget] = useState<any>(null);
+  const [penaltyConfirmOpen, setPenaltyConfirmOpen] = useState(false);
+  const [penaltyGranting, setPenaltyGranting] = useState(false);
+
   // 전체 연습 팝업
   const [popupGoal, setPopupGoal] = useState<any>(null);
   const [popupParticipants, setPopupParticipants] = useState<any[]>([]);
@@ -244,7 +254,7 @@ const Team = () => {
       // Load team members using team_members table
       const { data: memberships } = await (supabase as any)
         .from("team_members")
-        .select("user_id, joined_at, is_penalty, profiles(*)")
+        .select("user_id, joined_at, is_penalty, penalty_expires_at, profiles(*)")
         .eq("team_id", teamId);
 
       if (memberships) {
@@ -284,6 +294,7 @@ const Team = () => {
               joined_at: (membership as any).joined_at ?? null,
               last_visited_at: lastLog?.checked_at ?? null,
               is_penalty: (membership as any).is_penalty ?? false,
+              penalty_expires_at: (membership as any).penalty_expires_at ?? null,
               monthlyCount: count || 0,
               todayChecked: (todayCount || 0) > 0,
               todayCount: todayCount || 0,
@@ -295,7 +306,22 @@ const Team = () => {
           })
         );
 
-        setTeamMembers(membersWithCounts.filter(Boolean));
+        const validMembers = membersWithCounts.filter(Boolean);
+        setTeamMembers(validMembers);
+
+        // 내 벌칙 알림: 세션당 1회만 표시
+        const me = validMembers.find((m: any) => m?.user_id === user.id);
+        if (me && me.is_penalty) {
+          const daysLeft = getPenaltyDaysLeft(me.penalty_expires_at);
+          if (daysLeft > 0) {
+            const sessionKey = `penalty_noticed_${teamId}_${me.penalty_expires_at}`;
+            if (!sessionStorage.getItem(sessionKey)) {
+              sessionStorage.setItem(sessionKey, "1");
+              setMyPenaltyDaysLeft(daysLeft);
+              setMyPenaltyNoticeOpen(true);
+            }
+          }
+        }
       }
     } catch (err) {
       console.error("loadTeamData error:", err);
@@ -814,7 +840,7 @@ const Team = () => {
       return;
     }
 
-    const { error } = await supabase.rpc("add_goal_log", { _goal_id: selectedGoal.id });
+    const { data: rpcResult, error } = await supabase.rpc("add_goal_log", { _goal_id: selectedGoal.id });
     if (error) {
       toast.error("포도알 색칠에 실패했습니다.");
       return;
@@ -823,6 +849,60 @@ const Team = () => {
     setShareEmphasis(true);
     setTimeout(() => setShareEmphasis(false), 1200);
     await loadGoalProgress(selectedGoal.id);
+
+    // 1등 완성자 판별 → 벌칙 부여 팝업
+    const isFirst = !!(rpcResult && Array.isArray(rpcResult) && (rpcResult[0] as any)?.is_first_completer);
+    if (isFirst) {
+      const others = teamMembers.filter(
+        (m) => m.user_id !== user.id && !(m.is_penalty && getPenaltyDaysLeft(m.penalty_expires_at) > 0)
+      );
+      if (others.length > 0) {
+        setPenaltyGoalId(selectedGoal.id);
+        setPenaltyConfirmOpen(true);
+      } else {
+        toast.success("🎉 보드 완성! 1등이에요!");
+      }
+    }
+  };
+
+  const handleTogglePenalty = async (member: any) => {
+    if (!teamId || !isLeader) return;
+    const isCurrentlyPenalty = member.is_penalty && getPenaltyDaysLeft(member.penalty_expires_at) > 0;
+    const { error } = await supabase.rpc("set_member_penalty" as any, {
+      _team_id: teamId,
+      _user_id: member.user_id,
+      _penalty: !isCurrentlyPenalty,
+      _days: 7,
+    });
+    if (error) {
+      toast.error("벌칙 변경에 실패했습니다.");
+    } else {
+      toast.success(isCurrentlyPenalty
+        ? `${member.nickname}님 벌칙이 해제되었어요.`
+        : `🍇 ${member.nickname}님께 밤티 포도 벌칙이 부여되었어요!`
+      );
+      await loadTeamData();
+    }
+  };
+
+  const handleGrantPenalty = async () => {
+    if (!penaltyGoalId || !penaltyTarget) return;
+    setPenaltyGranting(true);
+    const { error } = await supabase.rpc("grant_penalty_by_completer" as any, {
+      _goal_id: penaltyGoalId,
+      _target_user_id: penaltyTarget.user_id,
+    });
+    setPenaltyGranting(false);
+    if (error) {
+      toast.error("벌칙 부여에 실패했습니다: " + error.message);
+    } else {
+      toast.success(`🍇 ${penaltyTarget.nickname}님께 밤티 포도 벌칙이 부여되었어요!`);
+      setPenaltyConfirmOpen(false);
+      setPenaltyTarget(null);
+      setPenaltyGoalId(null);
+      // 멤버 목록 갱신
+      await loadTeamData();
+    }
   };
 
   const AVATAR_COLORS = ["#995CD6", "#E84A6F", "#E8913A", "#3A8FE8", "#4AB87E", "#F0B429", "#8B5CF6", "#EC4899"];
@@ -1513,6 +1593,7 @@ const Team = () => {
                                 avatarUrl={member.avatar_url}
                                 avatarType={member.avatar_type ?? "initial"}
                                 isPenalty={member.is_penalty ?? false}
+                                penaltyExpiresAt={member.penalty_expires_at ?? null}
                                 size="md"
                               />
                               {/* 팀장 별 배지 */}
@@ -1618,22 +1699,45 @@ const Team = () => {
                               </span>
                             </div>
 
-                            {/* 강퇴 버튼 (팀장이고 본인 아닌 경우) */}
+                            {/* 팀장 액션 버튼 */}
                             {isLeader && !member.isCurrentUser && (
-                              <button
-                                type="button"
-                                className="flex-shrink-0 flex items-center justify-center rounded-[8px] ml-[8px] hover:bg-red-50 transition-colors"
-                                style={{
-                                  width: "32px",
-                                  height: "32px",
-                                  backgroundColor: "#ffffff",
-                                  border: "1px solid #f0e0e0",
-                                }}
-                                onClick={() => handleKickMember(member.user_id)}
-                                title="강퇴"
-                              >
-                                <UserX style={{ width: "16px", height: "16px", color: "#ef4343" }} />
-                              </button>
+                              <div className="flex items-center gap-1 flex-shrink-0 ml-[8px]">
+                                {/* 밤티 포도 벌칙 토글 */}
+                                {(() => {
+                                  const hasPenalty = member.is_penalty && getPenaltyDaysLeft(member.penalty_expires_at) > 0;
+                                  return (
+                                    <button
+                                      type="button"
+                                      className="flex-shrink-0 flex items-center justify-center rounded-[8px] hover:bg-amber-50 transition-colors"
+                                      style={{
+                                        width: "32px",
+                                        height: "32px",
+                                        backgroundColor: hasPenalty ? "#fff8ec" : "#ffffff",
+                                        border: `1px solid ${hasPenalty ? "#f5d89a" : "#ede6f5"}`,
+                                      }}
+                                      onClick={() => handleTogglePenalty(member)}
+                                      title={hasPenalty ? "벌칙 해제" : "밤티 포도 벌칙 부여"}
+                                    >
+                                      <span style={{ fontSize: "14px", lineHeight: 1 }}>🍇</span>
+                                    </button>
+                                  );
+                                })()}
+                                {/* 강퇴 */}
+                                <button
+                                  type="button"
+                                  className="flex-shrink-0 flex items-center justify-center rounded-[8px] hover:bg-red-50 transition-colors"
+                                  style={{
+                                    width: "32px",
+                                    height: "32px",
+                                    backgroundColor: "#ffffff",
+                                    border: "1px solid #f0e0e0",
+                                  }}
+                                  onClick={() => handleKickMember(member.user_id)}
+                                  title="강퇴"
+                                >
+                                  <UserX style={{ width: "16px", height: "16px", color: "#ef4343" }} />
+                                </button>
+                              </div>
                             )}
                           </div>
                         );
@@ -2042,6 +2146,135 @@ const Team = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {/* ── 밤티 포도 벌칙 알림 (본인에게 표시) ── */}
+      <Dialog open={myPenaltyNoticeOpen} onOpenChange={setMyPenaltyNoticeOpen}>
+        <DialogContent className="max-w-xs text-center">
+          <DialogHeader>
+            <DialogTitle className="sr-only">밤티 포도 벌칙 알림</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col items-center gap-4 pt-2 pb-2">
+            <img
+              src={(() => {
+                // 동적 import 대신 인라인 require 방식으로 처리
+                return new URL("../assets/grape/grape-bamti.png", import.meta.url).href;
+              })()}
+              alt="밤티 포도"
+              className="w-24 h-24 rounded-full object-cover ring-4 ring-[#7B3F00]"
+            />
+            <div className="space-y-1">
+              <p className="text-lg font-bold text-[#7B3F00]">밤티 포도 벌칙 🍇</p>
+              <p className="text-sm text-muted-foreground">
+                이 팀에서 밤티 포도 벌칙을 받았어요.
+              </p>
+              <p className="text-sm font-semibold text-[#995CD6]">
+                D-{myPenaltyDaysLeft}일 남았어요
+              </p>
+            </div>
+            <p className="text-xs text-muted-foreground leading-relaxed">
+              벌칙 기간 동안 팀원들에게<br />
+              밤티 포도 프로필로 보여요.
+            </p>
+            <Button
+              className="w-full bg-[#7B3F00] hover:bg-[#5c2f00] text-white"
+              onClick={() => setMyPenaltyNoticeOpen(false)}
+            >
+              확인했어요
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── 밤티 포도 벌칙 부여 팝업 ── */}
+      <Dialog open={penaltyConfirmOpen} onOpenChange={(o) => {
+        if (!o) { setPenaltyTarget(null); setPenaltyGoalId(null); }
+        setPenaltyConfirmOpen(o);
+      }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-center text-lg">🎉 보드 완성! 1등이에요!</DialogTitle>
+            <DialogDescription className="text-center">
+              밤티 포도 벌칙을 줄 팀원을 선택하세요.<br />
+              <span className="text-xs text-muted-foreground">선택 후 7일간 밤티 포도가 표시돼요.</span>
+            </DialogDescription>
+          </DialogHeader>
+
+          {penaltyTarget ? (
+            /* 대상 선택 후 최종 확인 */
+            <div className="space-y-4">
+              <div className="flex items-center gap-3 p-3 rounded-xl bg-[#F9F5FF] border border-[#EDE6F5]">
+                <UserAvatar
+                  userId={penaltyTarget.user_id}
+                  nickname={penaltyTarget.nickname}
+                  avatarUrl={penaltyTarget.avatar_url}
+                  avatarType={penaltyTarget.avatar_type ?? "initial"}
+                  size="md"
+                />
+                <span className="font-semibold">{penaltyTarget.nickname}</span>
+              </div>
+              <p className="text-sm text-center text-muted-foreground">
+                이 멤버에게 밤티 포도 벌칙을 부여할까요?
+              </p>
+              <div className="flex gap-2">
+                <Button variant="outline" className="flex-1" onClick={() => setPenaltyTarget(null)}>
+                  다시 선택
+                </Button>
+                <Button
+                  className="flex-1 bg-[#7B3F00] hover:bg-[#5c2f00] text-white"
+                  onClick={handleGrantPenalty}
+                  disabled={penaltyGranting}
+                >
+                  {penaltyGranting ? "부여 중..." : "🍇 벌칙 부여"}
+                </Button>
+              </div>
+            </div>
+          ) : (
+            /* 대상 선택 리스트 */
+            <div className="space-y-2 max-h-60 overflow-y-auto">
+              {teamMembers
+                .filter((m) => m.user_id !== user?.id)
+                .map((m) => {
+                  const alreadyPenalty = m.is_penalty && getPenaltyDaysLeft(m.penalty_expires_at) > 0;
+                  return (
+                    <button
+                      key={m.user_id}
+                      type="button"
+                      disabled={alreadyPenalty}
+                      onClick={() => setPenaltyTarget(m)}
+                      className="w-full flex items-center gap-3 p-3 rounded-xl border transition-colors disabled:opacity-40 disabled:cursor-not-allowed hover:bg-[#F9F5FF] hover:border-primary"
+                      style={{ borderColor: "#EDE6F5" }}
+                    >
+                      <UserAvatar
+                        userId={m.user_id}
+                        nickname={m.nickname}
+                        avatarUrl={m.avatar_url}
+                        avatarType={m.avatar_type ?? "initial"}
+                        isPenalty={m.is_penalty}
+                        penaltyExpiresAt={m.penalty_expires_at}
+                        showPenaltyBadge={false}
+                        size="sm"
+                      />
+                      <span className="font-medium text-sm flex-1 text-left">{m.nickname}</span>
+                      {alreadyPenalty
+                        ? <span className="text-xs text-muted-foreground">벌칙 중</span>
+                        : <ChevronRight className="w-4 h-4 text-muted-foreground" />
+                      }
+                    </button>
+                  );
+                })}
+            </div>
+          )}
+
+          {!penaltyTarget && (
+            <Button variant="ghost" className="w-full text-muted-foreground" onClick={() => {
+              setPenaltyConfirmOpen(false);
+              setPenaltyGoalId(null);
+            }}>
+              건너뛰기
+            </Button>
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
